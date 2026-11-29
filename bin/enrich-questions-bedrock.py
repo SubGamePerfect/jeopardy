@@ -3,6 +3,7 @@
 Subcommands:
   label  -- Bedrock Converse (default Nova 2 Lite); strict one-row-per-id validation, resumable JSONL output.
   embed  -- Titan Text Embeddings v2 (256-d, normalized) for labeled, unflagged questions.
+  polish -- copy-edits clue text for display and gives a strict keep/reject verdict per item.
 
 Model output is advisory metadata. It is not fact verification.
 """
@@ -12,6 +13,7 @@ import hashlib
 import json
 import pathlib
 import random
+import re
 import sys
 import threading
 import time
@@ -301,6 +303,111 @@ def cmd_embed(args):
     print(json.dumps(report, indent=2))
     return 0
 
+POLISH_PROMPT = """You are the strict final editor for a family trivia party game. Every item you approve is shown verbatim to players, so a wrong, outdated or ambiguous item is worse than a rejected good one.
+For each input item you get an id, a question "q" and its answer "a".
+
+1. Rewrite the question as clean, natural English: fix spelling, stray spaces and tokenizer artifacts ("Paul 's" -> "Paul's", "`` Diva ''" -> "\"Diva\""), use sentence case while keeping proper nouns, titles and acronyms capitalized, and end direct questions with a single "?". Never change the meaning, add facts or hints, or mention the answer.
+2. Give exactly one verdict:
+- "ok": you are confident the answer is correct today, it is the only reasonable answer, and the question is understandable.
+- "wrong": the answer is factually wrong or misspelled beyond recognition (e.g. the Argo's helmsman was Tiphys, not Argus).
+- "outdated": the fact has changed or depends on the current date (e.g. "Ecuador's currency is the sucre", "the busiest port is Rotterdam", a venue that has closed).
+- "premise": the question contains a false or doubtful claim, myth or apocryphal story (e.g. "Howard Hughes founded TWA").
+- "ambiguous": another answer would be equally correct (e.g. "Who was an Argonaut?", "Which city has a St Paul's Cathedral?").
+- "unsafe": sexual, graphic or otherwise unsuitable for a family audience.
+- "unclear": garbled, incomplete, or refers to something the player cannot see (a picture, a list, "these").
+When unsure whether a fact is right, choose the matching reject verdict rather than "ok".
+Output a JSON array with one [id, question, verdict] triple per item, in input order."""
+
+POLISH_VERDICTS = {"ok", "wrong", "outdated", "premise", "ambiguous", "unsafe", "unclear"}
+MESSY_CLUE = re.compile(r"``|''| '[a-z]\b| [,.?!;:]|\?\?| ` |\s{2,}")
+WORD = re.compile(r"[A-Za-z][A-Za-z']*")
+
+
+def is_messy(clue):
+    if MESSY_CLUE.search(clue):
+        return True
+    words = WORD.findall(clue)
+    long_words = [w for w in words if len(w) > 3]
+    return len(long_words) >= 4 and sum(w[0].isupper() for w in long_words) >= 0.8 * len(long_words)
+
+
+def parse_polish(text, ids):
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end < start:
+        raise InvalidResponse("no JSON array")
+    try:
+        rows = json.loads(text[start:end + 1])
+    except json.JSONDecodeError as error:
+        raise InvalidResponse(f"malformed JSON: {error}") from error
+    out = {}
+    for row in rows if isinstance(rows, list) else []:
+        if (isinstance(row, list) and len(row) == 3 and row[0] in ids and row[0] not in out
+                and isinstance(row[1], str) and row[1].strip() and row[2] in POLISH_VERDICTS):
+            out[row[0]] = (row[1].strip(), row[2])
+    return out
+
+
+def cmd_polish(args):
+    import boto3
+    from botocore.config import Config
+
+    labels = {row["id"]: row for row in read_jsonl(args.labels) if "error" not in row and not row["flags"]}
+    sources = set(args.sources or [])
+    records = [r for r in read_jsonl(args.prepared) if r["id"] in labels and
+               (args.all or r["sources"][0]["dataset"] in sources or is_messy(r["clue"]))]
+    output = pathlib.Path(args.output)
+    done = {row["id"] for row in read_jsonl(output) if "error" not in row} if output.exists() else set()
+    todo = [r for r in records if r["id"] not in done]
+    print(f"{len(records)} selected, {len(done)} already polished, {len(todo)} to polish", file=sys.stderr)
+    client = boto3.client("bedrock-runtime", region_name=args.region,
+                          config=Config(retries={"mode": "adaptive", "total_max_attempts": 8},
+                                        read_timeout=120, max_pool_connections=args.workers + 4))
+    usage = {"inputTokens": 0, "outputTokens": 0, "cacheReadInputTokens": 0, "cacheWriteInputTokens": 0, "requests": 0}
+    lock = threading.Lock()
+
+    def one(batch, depth=0):
+        ids = [f"q{i}" for i in range(len(batch))]
+        payload = [{"id": i, "q": clip(r["clue"]), "a": clip(labels[r["id"]].get("displayAnswer") or r["answer"])}
+                   for i, r in zip(ids, batch)]
+        try:
+            response = client.converse(
+                modelId=args.model, system=[{"text": POLISH_PROMPT}, {"cachePoint": {"type": "default"}}],
+                messages=[{"role": "user", "content": [{"text": "INPUT ITEMS:\n" + json.dumps(payload, ensure_ascii=False) +
+                                                        "\n\nNow output the JSON array."}]}],
+                inferenceConfig={"maxTokens": 60 * len(batch) + 300, "temperature": 0})
+            with lock:
+                usage["requests"] += 1
+                for key in ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheWriteInputTokens"):
+                    usage[key] += response.get("usage", {}).get(key, 0)
+            parsed = parse_polish("".join(p.get("text", "") for p in response["output"]["message"]["content"]), set(ids))
+        except InvalidResponse:
+            parsed = {}
+        done_rows = [{"id": r["id"], "clue": parsed[i][0], "verdict": parsed[i][1]} for i, r in zip(ids, batch) if i in parsed]
+        missing = [r for i, r in zip(ids, batch) if i not in parsed]
+        if missing and depth < 2:
+            return done_rows + one(missing, depth + 1)
+        return done_rows + [{"id": r["id"], "error": "missing from response"} for r in missing]
+
+    batches = [todo[i:i + args.batch_size] for i in range(0, len(todo), args.batch_size)]
+    started, written = time.monotonic(), 0
+    with open(output, "a", encoding="utf-8") as sink, \
+            concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
+        for rows in pool.map(one, batches):
+            for row in rows:
+                sink.write(json.dumps(row, ensure_ascii=False) + "\n")
+            written += len(rows)
+            if written % 2000 < args.batch_size:
+                print(f"polished {written}/{len(todo)} cost=${estimate_cost(usage, args):.3f}", file=sys.stderr)
+            if estimate_cost(usage, args) > args.max_cost:
+                print("budget reached; stopping", file=sys.stderr)
+                pool.shutdown(cancel_futures=True)
+                break
+    report = {"model": args.model, "promptDigest": hashlib.sha256(POLISH_PROMPT.encode()).hexdigest(),
+              "selected": len(records), "written": written, "usage": usage,
+              "estimatedCostUsd": round(estimate_cost(usage, args), 4), "seconds": round(time.monotonic() - started, 1)}
+    print(json.dumps(report, indent=2))
+    return 0
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -326,7 +433,22 @@ def main():
     embed.add_argument("--model", default="amazon.titan-embed-text-v2:0")
     embed.add_argument("--region", default="us-east-1")
     embed.add_argument("--workers", type=int, default=16)
+    polish = sub.add_parser("polish")
+    polish.add_argument("prepared")
+    polish.add_argument("labels")
+    polish.add_argument("output")
+    polish.add_argument("--sources", nargs="*", help="polish every row from these sources, plus messy rows elsewhere")
+    polish.add_argument("--all", action="store_true", help="polish every labeled, unflagged row")
+    polish.add_argument("--batch-size", type=int, default=25)
+    polish.add_argument("--workers", type=int, default=8)
+    polish.add_argument("--model", default="us.amazon.nova-2-lite-v1:0")
+    polish.add_argument("--region", default="us-east-1")
+    polish.add_argument("--input-price", type=float, default=0.33)
+    polish.add_argument("--output-price", type=float, default=2.75)
+    polish.add_argument("--max-cost", type=float, default=10.0)
     args = parser.parse_args()
+    if args.command == "polish":
+        return cmd_polish(args)
     if args.command == "label":
         if not 1 <= args.batch_size <= 40:
             parser.error("batch size must be 1-40")

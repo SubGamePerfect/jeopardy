@@ -4,7 +4,7 @@ import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { BankCategory } from './generate';
 import { BankUnavailableError } from './store';
 import { Candidate, QuestionValue, QUESTION_VALUES } from './selection';
-import { IndexedQuestion, INDEX_FORMAT, TopicIndex } from './topic-index';
+import { answerKeys, IndexedQuestion, INDEX_FORMAT, TopicIndex } from './topic-index';
 import { topicById } from './taxonomy';
 import { QuestionUsage, readUsageHistory } from './usage-history';
 
@@ -158,13 +158,20 @@ export class TopicBank {
     const excluded = await this.exclusions();
     const pool = index.boardPool(topicId).filter(question => !excluded.has(question.record.id));
     const chosen: Candidate[] = [];
+    // Samples never share an answer, so the board cannot repeat one within a category.
+    const answers = new Set<string>();
     for (const value of values) {
       const ranked = pool.filter(question => bandDistance(question.value, value) <= 1)
         .map(question => ({ question, order: bandDistance(question.value, value) * 2 + this.random(1_000_000) / 1_000_000 }));
       ranked.sort((a, b) => a.order - b.order);
-      const exact = ranked.filter(item => item.question.value === value);
-      const sample = (exact.length >= MIN_BOARD_QUESTIONS_PER_VALUE ? exact : ranked).slice(0, BOARD_SAMPLE_PER_VALUE);
-      for (const { question } of sample) chosen.push({ question: question.record, categoryId: category.id, value });
+      const fresh = ranked.filter(item => !answerKeys(item.question.record).some(key => answers.has(key)));
+      const exact = fresh.filter(item => item.question.value === value);
+      const sample = (exact.length >= MIN_BOARD_QUESTIONS_PER_VALUE ? exact : fresh).slice(0, BOARD_SAMPLE_PER_VALUE);
+      for (const { question } of sample) {
+        if (answerKeys(question.record).some(key => answers.has(key))) continue;
+        answerKeys(question.record).forEach(key => answers.add(key));
+        chosen.push({ question: question.record, categoryId: category.id, value });
+      }
     }
     const participants = typeof userIds === 'string' ? [userIds] : userIds;
     const usage = await this.history(chosen.map(candidate => candidate.question.id), participants);

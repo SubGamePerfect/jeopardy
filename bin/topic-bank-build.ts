@@ -45,9 +45,33 @@ function required(options: Record<string, string>, ...names: string[]): void {
   for (const name of names) if (!options[name]) throw new Error(`--${name} is required`);
 }
 
-const sameIgnoringCaseAndSpace = (a: string, b: string) =>
-  a.normalize('NFKC').toLocaleLowerCase('en-US').replace(/\s+/g, ' ').trim() ===
-  b.normalize('NFKC').toLocaleLowerCase('en-US').replace(/\s+/g, ' ').trim();
+const fold = (text: string) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en-US')
+  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/**
+ * Repairs source casing ("SALVADOR DALI", "roy lichtenstein") using an alias that differs only in
+ * case or diacritics; all-caps answers without one are title-cased.
+ */
+export function casedAnswer(answer: string, aliases: readonly string[]): string {
+  const letters = answer.replace(/[^\p{L}]/gu, '');
+  const allCaps = letters.length >= 4 && letters === letters.toLocaleUpperCase('en-US');
+  const allLower = letters.length > 0 && letters === letters.toLocaleLowerCase('en-US');
+  if (!allCaps && !allLower) return answer;
+  const mixed = aliases.find(alias => fold(alias) === fold(answer) && /\p{Lu}/u.test(alias) && /\p{Ll}/u.test(alias));
+  if (mixed) return mixed;
+  if (allCaps && /\s/.test(answer.trim())) {
+    return answer.toLocaleLowerCase('en-US').replace(/(^|[\s\-'(])(\p{L})/gu, (_, lead: string, letter: string) => lead + letter.toLocaleUpperCase('en-US'));
+  }
+  return answer;
+}
+
+/** Source answers still all-lowercase phrases or long all-caps words are usually unedited (and often misspelled). */
+export function unrepairedCasing(answer: string): boolean {
+  const letters = answer.replace(/[^\p{L}]/gu, '');
+  if (!letters) return false;
+  if (letters === letters.toLocaleLowerCase('en-US')) return /\s/.test(answer.trim()) && !/^[\p{N}\p{Sc}-]/u.test(answer.trim());
+  return letters === letters.toLocaleUpperCase('en-US') && letters.length > 5;
+}
 
 /**
  * Maps the model's percent-correct estimates to five bands by cumulative share, keeping tied
@@ -68,6 +92,22 @@ export function percentBands(percents: readonly number[]): Map<number, number> {
   return bands;
 }
 
+const folded = (value: string) => value.normalize('NFKC').toLocaleLowerCase('en-US').replace(/\s+/g, ' ').trim();
+
+/**
+ * Returns the copy-edited clue when it is a safe substitute for the source clue: similar length
+ * and not newly revealing the answer. Otherwise returns the source clue.
+ */
+export function polishedClue(source: string, polished: string | undefined, answer: string): string {
+  const candidate = polished?.trim();
+  if (!candidate || candidate === source) return source;
+  const ratio = candidate.length / Math.max(1, source.length);
+  if (ratio < 0.6 || ratio > 1.6) return source;
+  const target = folded(answer);
+  if (target.length >= 3 && folded(candidate).includes(target) && !folded(source).includes(target)) return source;
+  return candidate;
+}
+
 /** Picks the tagged topic whose centroid agrees with the question embedding, or -1. */
 export function boardTopicFor(topicIdxs: readonly number[], similarities: Float32Array, rank = BOARD_TOPIC_RANK): number {
   const top = [...similarities.keys()].sort((a, b) => similarities[b] - similarities[a]).slice(0, rank);
@@ -77,6 +117,13 @@ export function boardTopicFor(topicIdxs: readonly number[], similarities: Float3
 async function build(options: Record<string, string>): Promise<void> {
   required(options, 'prepared', 'labels', 'embeddings', 'version', 'out');
   if (options.version.includes('#') || options.version.includes('/')) throw new Error('Invalid version');
+  const sources = options.sources ? options.sources.split(',').map(source => source.trim()).filter(Boolean) : CLEARED_SOURCES;
+  const curation = new Map<string, { clue: string; verdict: string; topic?: string | null }>();
+  if (options.curation) {
+    for await (const row of jsonl<{ id: string; clue?: string; verdict?: string; topic?: string | null; error?: string }>(options.curation)) {
+      if (!row.error && row.clue && row.verdict) curation.set(row.id, { clue: row.clue, verdict: row.verdict, topic: row.topic });
+    }
+  }
   const labels = new Map<string, Label>();
   for await (const row of jsonl<Label & { error?: string }>(options.labels)) if (!('error' in row)) labels.set(row.id, row);
   const vectors = new Map<string, Float32Array>();
@@ -89,17 +136,34 @@ async function build(options: Record<string, string>): Promise<void> {
   const answerTypeIndex = new Map<string, number>(answerTypes.map((id, index) => [id, index]));
   const skipped: Record<string, number> = {};
   const skip = (reason: string) => { skipped[reason] = (skipped[reason] ?? 0) + 1; };
-  const kept: { prepared: Prepared; label: Label; topicIdxs: number[]; vector: Float32Array }[] = [];
+  const kept: { prepared: Prepared; label: Label; topicIdxs: number[]; vector: Float32Array; id: string; clue: string; answer: string }[] = [];
+  const ids = new Set<string>();
   for await (const prepared of jsonl<Prepared>(options.prepared)) {
     const label = labels.get(prepared.id);
     const vector = vectors.get(prepared.id);
     if (!label) { skip('unlabeled'); continue; }
     if (label.flags.length) { skip('flagged'); continue; }
     if (!vector) { skip('no-embedding'); continue; }
-    const topicIdxs = [...new Set(label.topics.filter(topic => TOPIC_IDS.has(topic)))].map(topic => topicIndex.get(topic)!);
+    const edit = curation.get(prepared.id);
+    if (options.curation && !edit) { skip('uncurated'); continue; }
+    if (edit && edit.verdict !== 'ok') { skip(`curation-${edit.verdict}`); continue; }
+    const tagged = edit?.topic && TOPIC_IDS.has(edit.topic) ? [edit.topic, ...label.topics] : label.topics;
+    const topicIdxs = [...new Set(tagged.filter(topic => TOPIC_IDS.has(topic)))].map(topic => topicIndex.get(topic)!);
     if (!topicIdxs.length || !answerTypeIndex.has(label.answerType)) { skip('invalid-label'); continue; }
     if (questionFingerprint(prepared.clue, prepared.answer) !== prepared.id) { skip('id-mismatch'); continue; }
-    kept.push({ prepared, label, topicIdxs, vector });
+    if (!prepared.sources.some(source => sources.includes(source.dataset))) { skip('source-excluded'); continue; }
+    const display = label.displayAnswer?.trim();
+    const answer = casedAnswer(
+      display && display !== prepared.answer && fold(display) === fold(prepared.answer) ? display : prepared.answer,
+      prepared.aliases,
+    );
+    if (unrepairedCasing(answer)) { skip('answer-casing'); continue; }
+    const clue = polishedClue(prepared.clue, edit?.clue, answer);
+    // Ids fingerprint the text players see, so a copy-edited clue gets a new id.
+    const id = questionFingerprint(clue, answer);
+    if (ids.has(id)) { skip('duplicate'); continue; }
+    ids.add(id);
+    kept.push({ prepared, label, topicIdxs, vector, id, clue, answer });
   }
 
   const centroids = topics.map(() => new Float32Array(EMBEDDING_DIMENSIONS));
@@ -115,8 +179,9 @@ async function build(options: Record<string, string>): Promise<void> {
   const similarities = new Float32Array(topics.length);
   const bandCounts = [0, 0, 0, 0, 0];
   let displayChanged = 0;
+  let cluesPolished = 0;
   let boardTagged = 0;
-  const questions: IndexRow[] = kept.map(({ prepared, label, topicIdxs, vector }) => {
+  const questions: IndexRow[] = kept.map(({ prepared, label, topicIdxs, vector, id, clue, answer }) => {
     for (let t = 0; t < topics.length; t++) {
       const centroid = centroids[t];
       let dot = 0;
@@ -127,10 +192,11 @@ async function build(options: Record<string, string>): Promise<void> {
     if (board >= 0) boardTagged++;
     const band = bands.get(label.percentCorrect)!;
     bandCounts[band - 1]++;
-    const display = label.displayAnswer?.trim();
-    const answer = display && display !== prepared.answer && sameIgnoringCaseAndSpace(display, prepared.answer) ? display : prepared.answer;
     if (answer !== prepared.answer) displayChanged++;
-    return [prepared.id, prepared.clue, answer, prepared.aliases, prepared.sources.map(encodeSource), topicIdxs,
+    if (clue !== prepared.clue) cluesPolished++;
+    // Players may type the source spelling, so it stays an accepted alias.
+    const aliases = answer === prepared.answer ? prepared.aliases : [...new Set([prepared.answer, ...prepared.aliases])].filter(alias => alias !== answer);
+    return [id, clue, answer, aliases, prepared.sources.map(encodeSource), topicIdxs,
       answerTypeIndex.get(label.answerType)!, band, label.percentCorrect, board];
   });
   const meta: IndexMeta = { format: INDEX_FORMAT, version: options.version, dimensions: EMBEDDING_DIMENSIONS, topics, answerTypes, questions };
@@ -142,7 +208,7 @@ async function build(options: Record<string, string>): Promise<void> {
   writeFileSync(join(options.out, 'vectors.i8'), vectorBytes);
   const pools = topics.map(topic => ({ topic, pool: index.boardPool(topic).length }));
   const report = {
-    version: options.version, questions: questions.length, skipped, displayChanged, boardTagged,
+    version: options.version, sources, questions: questions.length, skipped, displayChanged, cluesPolished, boardTagged,
     bandCounts, bandByPercent: Object.fromEntries(bands),
     boardPools: pools.sort((a, b) => b.pool - a.pool),
   };
@@ -173,11 +239,12 @@ async function activate(options: Record<string, string>): Promise<void> {
   };
   const index = TopicIndex.decode(JSON.parse(gunzipSync(await read('meta.json.gz')).toString('utf8')), await read('vectors.i8'));
   if (index.version !== options.version) throw new Error('Staged index version does not match');
+  const report = JSON.parse(Buffer.from(await read('report.json')).toString('utf8')) as { sources?: string[] };
   const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
   const current = (await db.send(new GetCommand({ TableName: options.table, Key: ACTIVE_BANK_KEY, ConsistentRead: true }))).Item;
   const pointer = {
     ...ACTIVE_BANK_KEY, status: 'ready', version: options.version, format: INDEX_FORMAT, indexPrefix: prefix,
-    clearedSources: CLEARED_SOURCES, questionCount: index.questions.length, activatedAt: new Date().toISOString(),
+    clearedSources: report.sources ?? CLEARED_SOURCES, questionCount: index.questions.length, activatedAt: new Date().toISOString(),
   };
   await db.send(new TransactWriteCommand({ TransactItems: [
     ...(current ? [{ Put: { TableName: options.table, Item: { ...current, ...PREVIOUS_BANK_KEY } } }] : []),
@@ -204,7 +271,16 @@ async function rollback(options: Record<string, string>): Promise<void> {
   console.log(`restored ${previous.version} (status ${previous.status})`);
 }
 
-const commands: Record<string, (options: Record<string, string>) => Promise<void>> = { build, stage, activate, deactivate, rollback };
+/** Writes the taxonomy JSON consumed by `enrich-questions-bedrock.py label --taxonomy`. */
+async function taxonomy(options: Record<string, string>): Promise<void> {
+  if (!options.out) throw new Error('--out is required');
+  writeFileSync(options.out, JSON.stringify({ topics: TOPICS, answerTypes: ANSWER_TYPES }));
+  console.log(`wrote ${TOPICS.length} topics and ${ANSWER_TYPES.length} answer types to ${options.out}`);
+}
+
+const commands: Record<string, (options: Record<string, string>) => Promise<void>> = {
+  taxonomy, build, stage, activate, deactivate, rollback,
+};
 
 if (require.main === module) {
   const [command, ...rest] = process.argv.slice(2);

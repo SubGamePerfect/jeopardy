@@ -5,7 +5,7 @@ import { checkFit, interpretSeed, ModelClient, SeedProfile } from './bedrock';
 import { Candidate, QuestionValue } from './selection';
 import { topicById } from './taxonomy';
 import { TopicBank } from './topic-bank';
-import { IndexedQuestion, quantize, SearchHit } from './topic-index';
+import { answerKeys, IndexedQuestion, quantize, SearchHit } from './topic-index';
 import { QuestionUsage } from './usage-history';
 
 const PROFILE_VERSION = 'v1';
@@ -90,7 +90,7 @@ export class SeedMapper {
     const hits = index.search(vector, { topics: profile.topics, answerTypes: profile.answerTypes, exclude, limit: SEARCH_LIMIT })
       .filter(hit => hit.score >= MIN_SCORE);
     const usage = await this.bank.history(hits.map(hit => hit.question.record.id), request.userIds);
-    const shortlist = this.shortlist(hits, usage, request.values);
+    const shortlist = this.shortlist(hits, usage, request.values, request.examples ?? []);
     const accepted = new Set<string>();
     const batches: IndexedQuestion[][] = [];
     for (let offset = 0; offset < shortlist.length; offset += FIT_BATCH) batches.push(shortlist.slice(offset, offset + FIT_BATCH));
@@ -106,22 +106,33 @@ export class SeedMapper {
   }
 
   /** Picks the most relevant questions per requested value, preferring ones the players have not seen. */
-  private shortlist(hits: readonly SearchHit[], usage: Map<string, QuestionUsage>, values: readonly QuestionValue[]): IndexedQuestion[] {
+  private shortlist(
+    hits: readonly SearchHit[], usage: Map<string, QuestionUsage>, values: readonly QuestionValue[],
+    existing: readonly { answer: string }[],
+  ): IndexedQuestion[] {
     const seenByPlayers = (hit: SearchHit) => usage.get(hit.question.record.id)?.user !== undefined;
     const lists = values.map(value => hits
       .filter(hit => Math.abs(hit.question.value - value) <= 100)
       .sort((a, b) => Number(seenByPlayers(a)) - Number(seenByPlayers(b)) || b.score - a.score));
     const picked = new Map<string, IndexedQuestion>();
+    const answers = new Set(existing.flatMap(item => answerKeys({ answer: item.answer, aliases: [] })));
     const limit = Math.min(FIT_LIMIT, Math.max(12, values.length * 8));
+    // One question per answer, so a category never asks for the same thing twice.
+    const add = (hit: SearchHit) => {
+      const keys = answerKeys(hit.question.record);
+      if (picked.has(hit.question.record.id) || keys.some(key => answers.has(key))) return;
+      keys.forEach(key => answers.add(key));
+      picked.set(hit.question.record.id, hit.question);
+    };
     for (let round = 0; picked.size < limit && lists.some(list => list.length > round); round++) {
       for (const list of lists) {
         const hit = list[round];
-        if (hit && picked.size < limit) picked.set(hit.question.record.id, hit.question);
+        if (hit && picked.size < limit) add(hit);
       }
     }
     for (const hit of hits) {
       if (picked.size >= limit) break;
-      if (!seenByPlayers(hit)) picked.set(hit.question.record.id, hit.question);
+      if (!seenByPlayers(hit)) add(hit);
     }
     return [...picked.values()];
   }

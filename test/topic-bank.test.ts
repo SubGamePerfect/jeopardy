@@ -14,11 +14,11 @@ function axis(...weights: [number, number][]): number[] {
   return vector;
 }
 
-interface Fixture { clue: string; answer: string; topics: number[]; band: number; percent: number; board?: number; vector: number[] }
+interface Fixture { clue: string; answer: string; aliases?: string[]; topics: number[]; band: number; percent: number; board?: number; vector: number[] }
 
 function buildIndex(fixtures: Fixture[], topics = ['science.space', 'geo.rivers']) {
   const questions: IndexRow[] = fixtures.map((item, index) => [
-    questionFingerprint(item.clue, item.answer), item.clue, item.answer, [], [`triviaqa|fixture|${index}`],
+    questionFingerprint(item.clue, item.answer), item.clue, item.answer, item.aliases ?? [], [`triviaqa|fixture|${index}`],
     item.topics, 0, item.band, item.percent, item.board ?? -1,
   ]);
   const vectors = new Uint8Array(fixtures.length * EMBEDDING_DIMENSIONS);
@@ -52,6 +52,20 @@ describe('topic index', () => {
     expect(excluded[0].question.record.answer).not.toBe('Nile');
     expect(index.boardPool('science.space')).toHaveLength(10);
     expect(index.boardPool('geo.rivers')).toHaveLength(0);
+  });
+
+  test('board candidates never share an answer across values', async () => {
+    const fixtures: Fixture[] = [1, 2, 3, 4, 5].flatMap(band => [0, 1].map(copy => ({
+      clue: `Board clue ${band}-${copy}`, answer: copy ? `Answer ${band}` : 'Mars', topics: [0], band, percent: 100 - band * 18,
+      board: 0, vector: axis([0, 1]),
+    })));
+    const { index } = buildIndex(fixtures);
+    const { db } = fakeDb({});
+    const bank = new TopicBank(db, 'bank', { load: async () => index });
+    jest.spyOn(bank, 'active').mockResolvedValue(index);
+    jest.spyOn(bank, 'exclusions').mockResolvedValue(new Set());
+    const chosen = await bank.candidates({ id: 'v2#science.space', name: 'Space', slug: 'space' }, [100, 200, 300, 400, 500], 'u');
+    expect(chosen.filter(candidate => candidate.question.answer === 'Mars')).toHaveLength(1);
   });
 });
 
@@ -123,6 +137,28 @@ describe('seed mapper', () => {
     expect(result.missing).toEqual([400]);
   });
 
+  test('never shortlists two questions with the same answer or an answer the category already has', async () => {
+    const { index } = buildIndex([
+      { clue: 'Hogwarts headmaster', answer: 'Professor Dumbledore', aliases: ['Albus Dumbledore'], topics: [0], band: 1, percent: 90, vector: axis([0, 1]) },
+      { clue: 'Owner of the Elder Wand', answer: 'Albus Dumbledore', topics: [0], band: 2, percent: 70, vector: axis([0, 1]) },
+      { clue: 'Fawkes belongs to him', answer: 'The Albus Dumbledore', topics: [0], band: 3, percent: 50, vector: axis([0, 1]) },
+      { clue: 'Boy who lived', answer: 'Harry Potter', topics: [0], band: 4, percent: 30, vector: axis([0, 1]) },
+      { clue: 'Hermione cat', answer: 'Crookshanks', topics: [0], band: 5, percent: 10, vector: axis([0, 1]) },
+    ]);
+    const { db } = fakeDb({});
+    const bank = new TopicBank(db, 'bank', { load: async () => index });
+    jest.spyOn(bank, 'active').mockResolvedValue(index);
+    const converse = jest.fn(async (system: string, user: string) => system.includes('interpret')
+      ? JSON.stringify({ kind: 'topic', description: 'Harry Potter', topics: ['science.space'], answerTypes: [] })
+      : JSON.stringify([...user.matchAll(/"id":"(q\d+)"/g)].map(match => [match[1], true])));
+    const mapper = new SeedMapper(bank, { converse, embed: jest.fn(async () => axis([0, 1])) }, db, 'bank', { random: () => 0.5 });
+    const result = await mapper.map({
+      name: 'Hogwarts', values: [100, 200, 300, 400, 500], userIds: ['u'], excludedIds: new Set(),
+      examples: [{ clue: 'Scar-headed wizard', answer: 'harry potter' }],
+    });
+    expect(result.selected.map(item => item.question.answer).sort()).toEqual(['Crookshanks', 'Professor Dumbledore']);
+  });
+
   test('caches seed profiles and returns wordplay seeds as entirely missing', async () => {
     const { mapper, converse } = setup(() => '[]');
     const result = await mapper.map({ name: 'Rhymes with cat', values: [100, 200], userIds: ['u'], excludedIds: new Set() });
@@ -159,7 +195,23 @@ describe('generation limits and reports', () => {
 
 describe('index build helpers', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { percentBands, boardTopicFor } = require('../bin/topic-bank-build') as typeof import('../bin/topic-bank-build');
+  const { percentBands, boardTopicFor, polishedClue, casedAnswer, unrepairedCasing } = require('../bin/topic-bank-build') as typeof import('../bin/topic-bank-build');
+  test('uses a copy-edited clue only when it is similar in length and does not reveal the answer', () => {
+    expect(polishedClue("Who Recorded Ther Album `` Diva ''", 'Who recorded the album "Diva"?', 'Annie Lennox')).toBe('Who recorded the album "Diva"?');
+    expect(polishedClue('Who sang Diva?', 'Annie Lennox sang which album, Diva?', 'Annie Lennox')).toBe('Who sang Diva?');
+    expect(polishedClue('What is the capital of the largest country in South America by area', 'Capital?', 'Brasília'))
+      .toBe('What is the capital of the largest country in South America by area');
+  });
+  test('repairs all-caps or lowercase source answers', () => {
+    expect(casedAnswer('SALVADOR DALI', ['Salvador Dalí', 'Dali'])).toBe('Salvador Dalí');
+    expect(casedAnswer('roy lichtenstein', ['Roy Lichtenstein'])).toBe('Roy Lichtenstein');
+    expect(casedAnswer('THE ROLLING STONES', [])).toBe('The Rolling Stones');
+    expect(casedAnswer('NASA', [])).toBe('NASA');
+    expect(casedAnswer('photosynthesis', [])).toBe('photosynthesis');
+    expect(casedAnswer('iPhone', ['IPHONE'])).toBe('iPhone');
+    expect(['alec guiness', 'FLOURINE'].map(unrepairedCasing)).toEqual([true, true]);
+    expect(['ABBA', '20 feet', 'photosynthesis', 'Alec Guinness'].map(unrepairedCasing)).toEqual([false, false, false, false]);
+  });
   test('keeps tied estimates in one band and gives easier questions lower values', () => {
     const bands = percentBands([95, 95, 80, 80, 55, 55, 35, 35, 15, 5]);
     expect([95, 80, 55, 35, 15, 5].map(percent => bands.get(percent))).toEqual([1, 2, 3, 4, 5, 5]);

@@ -409,6 +409,10 @@ edge controls. Requests and capabilities must not be logged.
 
 ## Serving table contract
 
+> **Superseded.** Generation now serves from the versioned S3 topic index
+> described in [topic-bank.md](./topic-bank.md). The catalog contract below is
+> kept for historical context only.
+
 The generation handler reads active metadata at `BANK` / `ACTIVE`, requiring
 `status: "ready"`, a version without `#`, and `clearedSources` containing all
 three source identifiers. Catalog entries have partition key

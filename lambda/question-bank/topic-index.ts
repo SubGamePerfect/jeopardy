@@ -46,6 +46,14 @@ export class InvalidIndexError extends Error {
   }
 }
 
+/** Normalized answer and alias strings; questions sharing any key have the same answer. */
+export function answerKeys(record: { answer: string; aliases: readonly string[] }): string[] {
+  return [record.answer, ...record.aliases]
+    .map(text => text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en-US')
+      .replace(/^(the|a|an)\s+/u, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim())
+    .filter(Boolean);
+}
+
 export function quantize(vector: readonly number[]): Int8Array {
   if (vector.length !== EMBEDDING_DIMENSIONS || vector.some(value => !Number.isFinite(value))) {
     throw new Error('Invalid embedding vector');
