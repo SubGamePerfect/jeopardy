@@ -1,11 +1,17 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useGameSocket } from "../hooks/useGameSocket";
 import { useCountdown } from "../hooks/useCountdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import { cn } from "@/lib/utils";
+import { WinnerRevealPlayer } from "@/components/WinnerRevealPlayer";
+import { QuickPlayer } from "@/components/quick/QuickPlayer";
+import type { QuickCredentials } from "../hooks/useQuickGame";
+import { joinQuickRoom, ROOM_CODE } from "@/lib/quickGame";
+import { QUICK_GAME_ENABLED } from "../amplify-config";
+import type { AutoJoinState } from "./TVJoin";
 import { Trophy, ChevronRight, Loader2, WifiOff, Clock } from "lucide-react";
 
 type PlayerPhase =
@@ -16,101 +22,6 @@ type PlayerPhase =
   | "buzzed"
   | "ended";
 
-function WinnerRevealPlayer({
-  finalScores,
-  players,
-  myName,
-}: {
-  finalScores: Record<string, number>;
-  players: { connId: string; playerName: string }[];
-  myName: string;
-}) {
-  const [revealed, setRevealed] = useState(false);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setRevealed(true), 3000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const sorted = Object.entries(finalScores).sort(([, a], [, b]) => b - a);
-  const winnerConnId = sorted[0]?.[0];
-  const winnerPlayer = players.find((p) => p.connId === winnerConnId);
-  const winnerName = winnerPlayer?.playerName ?? winnerConnId;
-  const winnerScore = sorted[0]?.[1] ?? 0;
-  const isMe = winnerPlayer?.playerName === myName;
-
-  if (!revealed) {
-    return (
-      <div className="flex flex-col items-center py-16 gap-6 text-center">
-        <p className="font-display font-bold uppercase tracking-widest text-on-surface-variant text-sm">
-          All questions answered!
-        </p>
-        <p className="font-display text-4xl font-black italic text-gold animate-[drumroll_0.6s_ease-in-out_infinite] drop-shadow-glow">
-          And the winner is…
-        </p>
-        <div className="flex gap-2 mt-4">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="w-3 h-3 rounded-full bg-gold animate-[countdown-pulse_0.8s_ease-in-out_infinite]"
-              style={{ animationDelay: `${i * 0.2}s` }}
-            />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col items-center py-12 animate-[winner-reveal_0.6s_ease-out] text-center">
-      <div className="relative mb-4">
-        <div className="absolute inset-0 rounded-full bg-gold/20 blur-2xl animate-[pulse-gold_2s_ease-in-out_infinite] scale-150" />
-        <Trophy className="relative w-16 h-16 text-gold [filter:drop-shadow(0_0_16px_rgba(255,254,172,0.8))] animate-[pulse-gold_2s_ease-in-out_infinite]" />
-      </div>
-      <h2 className="font-display text-4xl font-black italic uppercase tracking-tight text-gold mb-1 animate-[glow-text-gold_3s_ease-in-out_infinite]">
-        {isMe ? "YOU WIN!" : winnerName}
-      </h2>
-      <p className="font-display font-bold text-on-surface-variant mb-10">
-        ${winnerScore}
-      </p>
-      <div className="flex gap-3 flex-wrap justify-center mb-10">
-        {sorted.map(([connId, score], i) => {
-          const p = players.find((pl) => pl.connId === connId);
-          return (
-            <div
-              key={connId}
-              className={cn(
-                "flex flex-col items-center p-5 rounded-2xl border min-w-[110px] backdrop-blur-md",
-                p?.playerName === myName ? "ring-2 ring-gold/30" : "",
-                i === 0
-                  ? "border-gold/40 bg-[#291543] shadow-[0_0_30px_rgba(255,254,172,0.15)]"
-                  : "border-outline-variant/20 bg-[#22103a]",
-              )}
-            >
-              <span className="text-3xl mb-1">
-                {i === 0 ? "🏆" : `#${i + 1}`}
-              </span>
-              <span className="font-display font-bold text-on-surface">
-                {p?.playerName ?? connId}
-              </span>
-              <span
-                className={cn(
-                  "font-display text-2xl font-black mt-1",
-                  i === 0
-                    ? "text-gold drop-shadow-glow"
-                    : "text-on-surface-variant",
-                )}
-              >
-                ${score}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 export default function Play() {
   const [searchParams] = useSearchParams();
   const [roomCode, setRoomCode] = useState(searchParams.get("room") ?? "");
@@ -119,15 +30,50 @@ export default function Play() {
   const [myName, setMyName] = useState("");
   const { state, connect, sendMessage } = useGameSocket();
   const navigate = useNavigate();
+  const [quickCredentials, setQuickCredentials] = useState<QuickCredentials | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   const { secondsLeft: buzzSecondsLeft } = useCountdown(state.buzzDeadline);
   const { secondsLeft: stealSecondsLeft } = useCountdown(state.stealDeadline);
 
   function joinRoom(e: React.FormEvent) {
     e.preventDefault();
-    if (!roomCode.trim() || !playerName.trim()) return;
-    const code = roomCode.trim().toUpperCase();
-    const name = playerName.trim();
+    if (!roomCode.trim() || !playerName.trim() || joining) return;
+    void join(roomCode.trim().toUpperCase(), playerName.trim());
+  }
+
+  // The /tv join screen hands off the room code and name for an immediate join.
+  const location = useLocation();
+  const autoJoined = useRef(false);
+  useEffect(() => {
+    const name = (location.state as AutoJoinState | null)?.autoJoinName?.trim();
+    const code = searchParams.get("room")?.trim().toUpperCase();
+    if (autoJoined.current || !name || !code) return;
+    autoJoined.current = true;
+    setPlayerName(name);
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    void join(code, name);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function join(code: string, name: string) {
+    setJoinError(null);
+    // Quick and hosted games share one room-code space; try the quick room first.
+    if (QUICK_GAME_ENABLED && ROOM_CODE.test(code)) {
+      setJoining(true);
+      try {
+        const credentials = await joinQuickRoom(code, name);
+        if (credentials) {
+          setQuickCredentials(credentials);
+          return;
+        }
+      } catch (caught) {
+        setJoinError(caught instanceof Error ? caught.message : "Could not join the room.");
+        return;
+      } finally {
+        setJoining(false);
+      }
+    }
     setMyName(name);
     connect(code, name, false, "player");
     setLocalPhase("lobby");
@@ -174,6 +120,8 @@ export default function Play() {
 
   // ── Render ────────────────────────────────────────────────────────────────
 
+  if (quickCredentials) return <QuickPlayer credentials={quickCredentials} />;
+
   if (effectivePhase === "enter") {
     return (
       <div className="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-4 relative overflow-hidden">
@@ -196,9 +144,9 @@ export default function Play() {
             </p>
           </div>
 
-          {state.error && (
+          {(joinError ?? state.error) && (
             <div className="rounded-xl border border-red-500/30 bg-red-900/20 text-red-300 px-4 py-3 mb-4 text-sm text-center">
-              {state.error}
+              {joinError ?? state.error}
             </div>
           )}
 
@@ -223,7 +171,7 @@ export default function Play() {
               type="submit"
               variant="gold"
               size="xl"
-              disabled={!roomCode.trim() || !playerName.trim()}
+              disabled={!roomCode.trim() || !playerName.trim() || joining}
               className="w-full font-display font-black uppercase tracking-wider rounded-full"
             >
               Join Game <ChevronRight className="w-5 h-5" />

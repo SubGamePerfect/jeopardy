@@ -325,7 +325,18 @@ set to `true` in `cdk.json`, so production deploys enable quick games; pass
 `-c enableQuickGame=false` to disable them. The deployed frontend reads the flag
 from the stack-generated `config.json`; `VITE_QUICK_GAME_ENABLED` only applies to
 local development. The CDK flag accepts the boolean value or the CLI context
-string `true`. With quick games enabled,
+string `true`.
+
+Quick games share the hosted game's setup and join flow. "Start Quick Game" on
+the home page opens the same game-settings card (answer, buzz and steal timers,
+wrong-answer penalty; timers cannot be disabled because there is no host to
+advance play). Continuing creates the room with those settings and opens
+`/tv?room=CODE` in the same tab, which shows the lobby and later the board.
+Players join from the home page's normal Join Game; the client tries the quick
+join route first and falls back to the hosted flow when the server answers 404
+for a non-quick room. The TV display's capability lives in that tab's session
+storage, so the TV must stay in the tab that ran setup. The pick window stays at
+30 seconds. With quick games enabled,
 anonymous HTTP routes create rooms and register players, and WebSocket connections
 use capabilities to synchronize a public lobby or game state. Browsers currently
 poll for synchronization every 1.5 seconds; production connection load, message

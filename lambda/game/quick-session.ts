@@ -11,6 +11,9 @@ export interface QuickSession {
   eventSequence: number;
   eventStreamId: string;
   deadline: number | null;
+  /** Per-room timing chosen at setup; falls back to the caller's default timing when absent. */
+  timing?: Timing;
+  wrongAnswerPenalty?: boolean;
 }
 
 export type QuickAction =
@@ -25,12 +28,15 @@ export interface Timing {
   chooseMs: number;
   buzzMs: number;
   answerMs: number;
+  /** Buzz window after a wrong answer; defaults to buzzMs. */
+  stealMs?: number;
 }
 
 function deadline(game: QuickGame, now: number, timing: Timing): number | null {
   if (game.phase === 'ended' || (game.phase === 'choosing' && !game.chooserId)) return null;
   const duration = game.phase === 'choosing' ? timing.chooseMs :
-    game.phase === 'buzzing' ? timing.buzzMs : timing.answerMs;
+    game.phase === 'buzzing' ? (game.failedPlayerIds.length && timing.stealMs ? timing.stealMs : timing.buzzMs) :
+      timing.answerMs;
   return now + duration;
 }
 
@@ -73,7 +79,8 @@ export function startQuickSession(
 
 function validateTiming(now: number, timing: Timing): void {
   if (!Number.isSafeInteger(now) || now < 0 ||
-      [timing.chooseMs, timing.buzzMs, timing.answerMs].some(value => !Number.isSafeInteger(value) || value <= 0)) {
+      [timing.chooseMs, timing.buzzMs, timing.answerMs, timing.stealMs ?? timing.buzzMs]
+        .some(value => !Number.isSafeInteger(value) || value <= 0)) {
     throw new Error('Invalid game clock');
   }
 }
@@ -82,7 +89,9 @@ export function transitionQuickSession(
   roomCode: string, session: QuickSession, action: QuickAction, now: number, timing: Timing,
   random: (upperExclusive: number) => number,
 ): { session: QuickSession; events: GameEvent[] } {
+  timing = session.timing ?? timing;
   validateTiming(now, timing);
+  const wrongAnswerPenalty = session.wrongAnswerPenalty ?? true;
   if (!roomCode.trim()) throw new Error('Room code is required');
   if (!session.eventStreamId) throw new Error('Quick game event stream ID is required');
   if ((action.type === 'disconnect' || action.type === 'reconnect') &&
@@ -112,7 +121,7 @@ export function transitionQuickSession(
       break;
     case 'answer': {
       const active = clue(game);
-      const result = submitQuickAnswer(game, action.playerId, action.answer, { random });
+      const result = submitQuickAnswer(game, action.playerId, action.answer, { random, wrongAnswerPenalty });
       game = result.game;
       events.push(result.correct
         ? { type: 'answer_correct', clue: active, playerName: playerName(game, action.playerId), answer: game.revealedAnswer! }
@@ -136,7 +145,7 @@ export function transitionQuickSession(
         events.push({ type: 'clue_selected', clue: clue(game), playerName: playerName(game, before.chooserId!) });
       } else {
         events.push({ type: 'answer_timeout', clue: clue(game) });
-        game = expireQuickQuestion(game, random);
+        game = expireQuickQuestion(game, random, wrongAnswerPenalty);
       }
       break;
   }
@@ -166,7 +175,7 @@ export function transitionQuickSession(
     (before.active !== null && game.active === null);
   return {
     session: {
-      game, revision: session.revision + 1, eventSequence: sequence, eventStreamId: session.eventStreamId,
+      ...session, game, revision: session.revision + 1, eventSequence: sequence, eventStreamId: session.eventStreamId,
       deadline: phaseChanged ? deadline(game, now, timing) : session.deadline,
     },
     events: published,

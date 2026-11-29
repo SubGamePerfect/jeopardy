@@ -1,7 +1,8 @@
 import { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { joinQuickLobby, QuickLobbyError } from './quick-lobby';
+import { joinQuickLobby, NOT_QUICK_ROOM, QuickLobbyError } from './quick-lobby';
+import { parseQuickSettings, QuickSettings } from './quick-settings';
 import { consumeQuickRateLimit } from './quick-rate-limit';
 import { reserveQuickRoom } from './quick-room';
 
@@ -41,7 +42,12 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     if (typeof body.displayCapability !== 'string' || !token.test(body.displayCapability)) {
       return response(400, { message: 'Invalid display capability' });
     }
-    return response(201, await reserveQuickRoom(ddb, gamesTable, body.displayCapability, now));
+    let settings: QuickSettings | undefined;
+    if (body.settings !== undefined) {
+      try { settings = parseQuickSettings(body.settings); }
+      catch { return response(400, { message: 'Invalid game settings' }); }
+    }
+    return response(201, await reserveQuickRoom(ddb, gamesTable, body.displayCapability, now, undefined, settings));
   }
   const roomCode = event.pathParameters?.roomCode;
   if (!roomCode || !code.test(roomCode) || typeof body.playerCapability !== 'string' ||
@@ -54,7 +60,9 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     const player = await joinQuickLobby(ddb, gamesTable, roomCode, body.playerCapability, body.browserIdentity, body.name, now);
     return response(200, { player });
   } catch (error) {
-    if (error instanceof QuickLobbyError) return response(409, { message: error.message });
+    if (error instanceof QuickLobbyError) {
+      return response(error.message === NOT_QUICK_ROOM ? 404 : 409, { message: error.message });
+    }
     throw error;
   }
 };

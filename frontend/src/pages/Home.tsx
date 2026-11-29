@@ -74,7 +74,6 @@ export default function Home() {
               Join Game <ChevronRight className="w-4 h-4" />
             </Button>
           </form>
-          {QUICK_GAME_ENABLED && <Link className="text-secondary text-sm underline" to="/quick/join">Join a quick game instead</Link>}
         </div>
 
         {/* Host Game */}
@@ -92,7 +91,7 @@ export default function Home() {
               </p>
             </div>
           </div>
-          <div className="flex flex-col gap-3 flex-1 justify-end">
+          <div className="flex flex-col gap-3">
             {QUICK_GAME_ENABLED && <Link to="/quick" className="w-full">
               <Button variant="gold" size="lg" className="w-full font-display font-black uppercase tracking-wider rounded-full">
                 Start Quick Game <ChevronRight className="w-4 h-4" />

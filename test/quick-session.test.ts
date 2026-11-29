@@ -1,5 +1,5 @@
 import { QuickCategory, QuickPlayer, startQuickGame } from '../lambda/game/quick-game';
-import { newQuickSession, startQuickSession, transitionQuickSession } from '../lambda/game/quick-session';
+import { newQuickSession, QuickSession, startQuickSession, transitionQuickSession } from '../lambda/game/quick-session';
 import { QUESTION_VALUES } from '../lambda/question-bank/selection';
 
 const timing = { chooseMs: 100, buzzMs: 200, answerMs: 300 };
@@ -116,4 +116,22 @@ describe('quick game session clock and events', () => {
     expect(result.events.map(event => event.type)).toEqual(['answer_timeout', 'scores_updated']);
     expect(JSON.stringify(result.events)).not.toContain('Secret');
   });
+
+  test('uses per-session timing for the steal window and can disable the wrong-answer penalty', () => {
+    const custom = { chooseMs: 100, buzzMs: 200, answerMs: 300, stealMs: 50 };
+    let session: QuickSession = { ...newQuickSession(startQuickGame(board, players, random), 1000, custom),
+      timing: custom, wrongAnswerPenalty: false };
+    session = transitionQuickSession('ABCD', session, { type: 'select', playerId: 'one', categorySlug: 'c0', value: 100 }, 1001, timing, random).session;
+    expect(session.deadline).toBe(1201);
+    session = transitionQuickSession('ABCD', session, { type: 'buzz', playerId: 'one' }, 1002, timing, random).session;
+    const wrong = transitionQuickSession('ABCD', session, { type: 'answer', playerId: 'one', answer: 'nope' }, 1003, timing, random);
+    expect(wrong.session.game.phase).toBe('buzzing');
+    expect(wrong.session.deadline).toBe(1053);
+    expect(wrong.session.game.players.map(player => player.score)).toEqual([0, 0]);
+    expect(wrong.session.timing).toEqual(custom);
+    session = transitionQuickSession('ABCD', wrong.session, { type: 'buzz', playerId: 'two' }, 1004, timing, random).session;
+    const expired = transitionQuickSession('ABCD', session, { type: 'expire' }, 1304, timing, random);
+    expect(expired.session.game.players.map(player => player.score)).toEqual([0, 0]);
+  });
 });
+

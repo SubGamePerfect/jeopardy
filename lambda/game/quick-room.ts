@@ -1,6 +1,7 @@
 import { randomInt } from 'crypto';
 import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { capabilityDigest, verifyRoomCapability } from './room-capability';
+import { QuickSettings } from './quick-settings';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_LIFETIME_SECONDS = 24 * 60 * 60;
@@ -17,6 +18,7 @@ export async function reserveQuickRoom(
   displayCapability: string,
   now: number,
   codeGenerator: () => string = randomRoomCode,
+  settings?: QuickSettings,
 ): Promise<{ roomCode: string; ttl: number }> {
   if (!tableName || !/^[A-Za-z0-9_-]{43}$/.test(displayCapability) ||
       !Number.isSafeInteger(now) || now < 0) {
@@ -56,6 +58,7 @@ export async function reserveQuickRoom(
             Item: {
               PK: `ROOM#${roomCode}`, SK: 'META', roomCode, mode: 'quick', status: 'lobby',
               displayCapabilityHash: digest, lobbyRevision: 0, playerCount: 0, ttl,
+              ...(settings ? { quickSettings: settings } : {}),
             },
             ConditionExpression: 'attribute_not_exists(PK)',
           } },

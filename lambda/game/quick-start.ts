@@ -6,6 +6,7 @@ import { readQuickLobbySnapshot } from './quick-lobby-snapshot';
 import { persistQuickStart } from './quick-persistence';
 import { startQuickSession, Timing } from './quick-session';
 import { retryQuickConflict } from './quick-retry';
+import { parseQuickSettings, quickSettingsTiming } from './quick-settings';
 import { verifyRoomCapability } from './room-capability';
 
 export async function startQuickLobby(
@@ -80,9 +81,14 @@ async function startQuickLobbyOnce(
   const snapshot = await readQuickLobbySnapshot(
     ddb, gamesTable, roomCode, displayCapability, now,
   );
-  const prepared = await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), timing, random);
+  const settings = room.quickSettings === undefined ? null : parseQuickSettings(room.quickSettings);
+  const roomTiming = settings ? quickSettingsTiming(settings) : timing;
+  const prepared = await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), roomTiming, random);
   const committedAt = clock();
-  const started = startQuickSession(roomCode, prepared.session.game, committedAt, timing);
+  const started = startQuickSession(roomCode, prepared.session.game, committedAt, roomTiming);
+  if (settings) {
+    started.session = { ...started.session, timing: roomTiming, wrongAnswerPenalty: settings.wrongAnswerPenalty };
+  }
   const next = { ...prepared, ...started };
   await persistQuickStart(ddb, gamesTable, bankTable, roomCode, snapshot.revision, next, snapshot.ttl, committedAt, displayConnectionId);
   return {
