@@ -222,8 +222,8 @@ function HostedTV() {
                 ))}
               </div>
             </div>
+            {roomCode && <JoinQR roomCode={roomCode} />}
           </div>
-          {roomCode && <JoinQR roomCode={roomCode} />}
           <p className="text-on-surface-variant text-lg font-display font-bold uppercase tracking-widest">
             {state.players.length} player{state.players.length !== 1 ? "s" : ""}{" "}
             joined

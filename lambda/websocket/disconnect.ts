@@ -23,8 +23,17 @@ import { disconnectQuickTransport } from '../game/quick-transport-connections';
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const GAMES_TABLE = process.env.GAMES_TABLE!;
 
+// Reused across warm invocations; a client per call leaks sockets until DNS lookups fail.
+const apigwClients = new Map<string, ApiGatewayManagementApiClient>();
+
 function apigwClient(domainName: string, stage: string) {
-  return new ApiGatewayManagementApiClient({ endpoint: `https://${domainName}/${stage}` });
+  const endpoint = `https://${domainName}/${stage}`;
+  let client = apigwClients.get(endpoint);
+  if (!client) {
+    client = new ApiGatewayManagementApiClient({ endpoint });
+    apigwClients.set(endpoint, client);
+  }
+  return client;
 }
 
 async function broadcast(

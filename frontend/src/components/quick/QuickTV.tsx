@@ -105,8 +105,11 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
                 ))}
               </div>
             </div>
+            <JoinQR roomCode={roomCode} />
           </div>
-          <JoinQR roomCode={roomCode} />
+          <p className="text-on-surface-variant text-lg text-center">
+            Scan the code or go to <span className="text-secondary font-bold">{window.location.host}/tv</span> to join
+          </p>
           <div className="flex flex-wrap justify-center gap-3 max-w-3xl">
             {lobby?.players.map((player) => (
               <span
