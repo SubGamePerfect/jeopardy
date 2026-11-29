@@ -25,6 +25,8 @@ import {
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { ConnectionRole } from '../shared/types';
+import { verifyRoomCapability } from '../game/room-capability';
+import { connectQuickTransport } from '../game/quick-transport-connections';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const GAMES_TABLE = process.env.GAMES_TABLE!;
@@ -36,6 +38,14 @@ export const handler = async (
   const qs = event.queryStringParameters ?? {};
   const roomCode = qs['roomCode'];
   const playerName = qs['playerName'] ?? 'Anonymous';
+
+  if (qs['role'] === 'quick-display' || qs['role'] === 'quick-player') {
+    if (process.env.QUICK_GAME_ENABLED !== 'true') return { statusCode: 403, body: 'Quick games are unavailable' };
+    if (!roomCode || !qs['capability']) return { statusCode: 400, body: 'Quick credentials required' };
+    await connectQuickTransport(ddb, GAMES_TABLE, process.env.QUESTION_BANK_TABLE!, roomCode,
+      qs['role'] === 'quick-display' ? 'display' : 'player', qs['capability'], connId);
+    return { statusCode: 200, body: 'Connected' };
+  }
 
   // Determine role: explicit role param, or legacy isHost mapping
   let role: ConnectionRole = 'player';
@@ -51,9 +61,14 @@ export const handler = async (
   const roomResult = await ddb.send(new GetCommand({
     TableName: GAMES_TABLE,
     Key: { PK: `ROOM#${roomCode}`, SK: 'META' },
+    ConsistentRead: true,
   }));
   if (!roomResult.Item) return { statusCode: 404, body: 'Room not found' };
+  if (roomResult.Item.mode === 'quick') return { statusCode: 403, body: 'Quick-game connections are unavailable' };
   if (roomResult.Item.status === 'ended') return { statusCode: 410, body: 'Room has ended' };
+  if (role === 'host' && !verifyRoomCapability(qs['hostCapability'], roomResult.Item.hostCapabilityHash)) {
+    return { statusCode: 403, body: 'Host authorization required' };
+  }
 
   const ttl = Math.floor(Date.now() / 1000) + 24 * 60 * 60;
 

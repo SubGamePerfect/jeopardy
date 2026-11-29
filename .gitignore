@@ -12,3 +12,6 @@ frontend/dist/
 
 # Local environment variables (contain secrets)
 frontend/.env.local
+
+# Python caches
+__pycache__/

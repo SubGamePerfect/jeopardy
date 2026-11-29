@@ -16,3 +16,4 @@ export const amplifyConfig = {
 
 export const API_URL = import.meta.env.VITE_API_URL as string;
 export const WS_URL = import.meta.env.VITE_WS_URL as string;
+export const QUICK_GAME_ENABLED = import.meta.env.VITE_QUICK_GAME_ENABLED === 'true';

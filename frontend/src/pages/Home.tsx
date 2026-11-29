@@ -4,6 +4,7 @@ import { useAuthenticator } from "@aws-amplify/ui-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChevronRight, Tv2 } from "lucide-react";
+import { QUICK_GAME_ENABLED } from "../amplify-config";
 
 export default function Home() {
   const { authStatus } = useAuthenticator((ctx) => [ctx.authStatus]);
@@ -73,6 +74,7 @@ export default function Home() {
               Join Game <ChevronRight className="w-4 h-4" />
             </Button>
           </form>
+          {QUICK_GAME_ENABLED && <Link className="text-secondary text-sm underline" to="/quick/join">Join a quick game instead</Link>}
         </div>
 
         {/* Host Game */}
@@ -91,6 +93,11 @@ export default function Home() {
             </div>
           </div>
           <div className="flex flex-col gap-3 flex-1 justify-end">
+            {QUICK_GAME_ENABLED && <Link to="/quick" className="w-full">
+              <Button variant="gold" size="lg" className="w-full font-display font-black uppercase tracking-wider rounded-full">
+                Start Quick Game <ChevronRight className="w-4 h-4" />
+              </Button>
+            </Link>}
             {isAuthenticated ? (
               <Link to="/sets" className="w-full">
                 <Button

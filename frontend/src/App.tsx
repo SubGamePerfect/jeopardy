@@ -15,6 +15,8 @@ import SetBuilder from "./pages/SetBuilder";
 import HostGame from "./pages/HostGame";
 import Play from "./pages/Play";
 import TV from "./pages/TV";
+import QuickGame from "./pages/QuickGame";
+import { QUICK_GAME_ENABLED } from "./amplify-config";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { authStatus } = useAuthenticator((ctx) => [ctx.authStatus]);
@@ -83,6 +85,8 @@ export default function App() {
         />
         <Route path="/play" element={<Play />} />
         <Route path="/tv" element={<TV />} />
+        {QUICK_GAME_ENABLED && <Route path="/quick" element={<QuickGame key="display" role="display" />} />}
+        {QUICK_GAME_ENABLED && <Route path="/quick/join" element={<QuickGame key="player" role="player" />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>
