@@ -42,7 +42,7 @@ export interface GameState {
   connId: string | null;
   players: PlayerInfo[];
   scores: Record<string, number>;
-  board: { name: string; slug: string; questions: { value: number; clue: string; answer?: string }[] }[];
+  board: { name: string; slug: string; questions: { value: number; clue?: string; answer?: string }[] }[];
   activeQuestion: ActiveQuestion | null;
   buzzedPlayer: { playerId: string; playerName: string } | null;
   buzzDeadline: number | null;
@@ -85,11 +85,11 @@ export function useGameSocket() {
   const wsRef = useRef<WebSocket | null>(null);
 
   // Reconnect bookkeeping
-  const reconnectParamsRef = useRef<{ roomCode: string; playerName: string; isHost: boolean; role?: string } | null>(null);
+  const reconnectParamsRef = useRef<{ roomCode: string; playerName: string; isHost: boolean; role?: string; hostCapability?: string } | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasOpenedRef = useRef(false);
-  const connectRef = useRef<(roomCode: string, playerName: string, isHost: boolean, role?: string) => void>(() => {});
+  const connectRef = useRef<(roomCode: string, playerName: string, isHost: boolean, role?: string, hostCapability?: string) => void>(() => {});
 
   const updateState = useCallback((partial: Partial<GameState>) => {
     setState(prev => ({ ...prev, ...partial }));
@@ -306,14 +306,15 @@ export function useGameSocket() {
     roomCode: string,
     playerName: string,
     isHost: boolean,
-    role?: string
+    role?: string,
+    hostCapability?: string
   ) => {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
     }
 
-    reconnectParamsRef.current = { roomCode, playerName, isHost, role };
+    reconnectParamsRef.current = { roomCode, playerName, isHost, role, hostCapability };
     hasOpenedRef.current = false;
 
     if (wsRef.current) {
@@ -329,6 +330,7 @@ export function useGameSocket() {
       url.searchParams.set('role', role);
     }
     url.searchParams.set('isHost', String(isHost));
+    if (hostCapability) url.searchParams.set('hostCapability', hostCapability);
 
     const ws = new WebSocket(url.toString());
     wsRef.current = ws;
@@ -385,7 +387,7 @@ export function useGameSocket() {
         reconnectAttemptsRef.current = attempts + 1;
         reconnectTimerRef.current = setTimeout(() => {
           const params = reconnectParamsRef.current;
-          if (params) connectRef.current(params.roomCode, params.playerName, params.isHost, params.role);
+          if (params) connectRef.current(params.roomCode, params.playerName, params.isHost, params.role, params.hostCapability);
         }, delay);
         return { ...prev, isReconnecting: true, error: null };
       });

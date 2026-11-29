@@ -302,16 +302,18 @@ export default function HostGame() {
   useEffect(() => {
     const storageKey = `host_room_${setId}`;
     const storedRoom = sessionStorage.getItem(storageKey);
+    const storedCapability = sessionStorage.getItem(`${storageKey}_capability`);
 
-    if (storedRoom) {
+    if (storedRoom && storedCapability) {
       setRoomCode(storedRoom);
-      connect(storedRoom, "__host__", true, "host");
+      connect(storedRoom, "__host__", true, "host", storedCapability);
     } else {
-      apiFetch<{ roomCode: string }>(`/sets/${setId}/host`, { method: "POST" })
-        .then(({ roomCode }) => {
+      apiFetch<{ roomCode: string; hostCapability: string }>(`/sets/${setId}/host`, { method: "POST" })
+        .then(({ roomCode, hostCapability }) => {
           sessionStorage.setItem(storageKey, roomCode);
+          sessionStorage.setItem(`${storageKey}_capability`, hostCapability);
           setRoomCode(roomCode);
-          connect(roomCode, "__host__", true, "host");
+          connect(roomCode, "__host__", true, "host", hostCapability);
         })
         .catch((err) =>
           alert(`Failed to start room: ${(err as Error).message}`),
@@ -322,6 +324,7 @@ export default function HostGame() {
   useEffect(() => {
     if (state.phase === "ended") {
       sessionStorage.removeItem(`host_room_${setId}`);
+      sessionStorage.removeItem(`host_room_${setId}_capability`);
     }
   }, [state.phase, setId]);
 
@@ -331,12 +334,14 @@ export default function HostGame() {
     if (state.error && state.phase === "idle" && roomCode) {
       const storageKey = `host_room_${setId}`;
       sessionStorage.removeItem(storageKey);
+      sessionStorage.removeItem(`${storageKey}_capability`);
       setRoomCode(null);
-      apiFetch<{ roomCode: string }>(`/sets/${setId}/host`, { method: "POST" })
-        .then(({ roomCode: newCode }) => {
+      apiFetch<{ roomCode: string; hostCapability: string }>(`/sets/${setId}/host`, { method: "POST" })
+        .then(({ roomCode: newCode, hostCapability }) => {
           sessionStorage.setItem(storageKey, newCode);
+          sessionStorage.setItem(`${storageKey}_capability`, hostCapability);
           setRoomCode(newCode);
-          connect(newCode, "__host__", true, "host");
+          connect(newCode, "__host__", true, "host", hostCapability);
         })
         .catch((err) =>
           alert(`Failed to start room: ${(err as Error).message}`),

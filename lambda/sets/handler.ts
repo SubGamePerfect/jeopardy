@@ -15,10 +15,50 @@
 
 import { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'util';
+import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { ddb, PutCommand, GetCommand, QueryCommand, DeleteCommand, UpdateCommand } from '../shared/db';
 import { Category } from '../shared/types';
 
 const TABLE = process.env.SETS_TABLE!;
+
+function categoryFromClient(body: Category, previous?: Category): Category | undefined {
+  if (!body || typeof body !== 'object' || !Array.isArray(body.questions) ||
+      typeof body.name !== 'string' || typeof body.slug !== 'string' ||
+      body.questions.some(question => !question || typeof question !== 'object' ||
+        typeof question.clue !== 'string' || typeof question.answer !== 'string' ||
+        ![100, 200, 300, 400, 500].includes(question.value)) ||
+      new Set(body.questions.map(question => question.value)).size !== body.questions.length) return undefined;
+  return {
+    name: body.name, slug: body.slug,
+    questions: body.questions.map(question => {
+      const old = previous?.questions.find(item => item.value === question.value);
+      return {
+        value: question.value, clue: question.clue, answer: question.answer,
+        ...(old?.bankOrigin && old.clue === question.clue && old.answer === question.answer
+          ? { bankOrigin: old.bankOrigin } : {}),
+      };
+    }),
+  };
+}
+
+async function setExists(userId: string, setId: string): Promise<boolean> {
+  const result = await ddb.send(new GetCommand({
+    TableName: TABLE, Key: { PK: `USER#${userId}`, SK: `SET#${setId}` }, ConsistentRead: true,
+  }));
+  return !!result.Item;
+}
+
+function ownerCheck(userId: string, setId: string) {
+  return {
+    Update: {
+      TableName: TABLE, Key: { PK: `USER#${userId}`, SK: `SET#${setId}` },
+      ConditionExpression: 'attribute_exists(PK)',
+      UpdateExpression: 'SET categoryRevision = if_not_exists(categoryRevision, :zero) + :one',
+      ExpressionAttributeValues: { ':zero': 0, ':one': 1 },
+    },
+  };
+}
 
 const ok = (body: unknown, status = 200): APIGatewayProxyResultV2 => ({
   statusCode: status,
@@ -131,6 +171,7 @@ export const handler = async (
   // ── DELETE /sets/{setId} ──────────────────────────────────────────────────
   if (method === 'DELETE' && setMatch) {
     const setId = setMatch[1];
+    if (!await setExists(userId, setId)) return err('Set not found', 404);
     // Delete metadata row
     await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: `USER#${userId}`, SK: `SET#${setId}` } }));
     // Delete all category rows
@@ -149,12 +190,26 @@ export const handler = async (
   const catListMatch = rawPath.match(/^\/sets\/([^/]+)\/categories$/);
   if (method === 'POST' && catListMatch) {
     const setId = catListMatch[1];
-    const body = JSON.parse(event.body ?? '{}') as Category;
-    if (!body.name?.trim() || !body.slug?.trim()) return err('name and slug are required');
-    await ddb.send(new PutCommand({
-      TableName: TABLE,
-      Item: { PK: `SET#${setId}`, SK: `CATEGORY#${body.slug}`, category: body },
-    }));
+    if (!await setExists(userId, setId)) return err('Set not found', 404);
+    const body = categoryFromClient(JSON.parse(event.body ?? '{}') as Category);
+    if (!body || !body.name.trim() || !body.slug.trim()) return err('Valid name, slug and questions are required');
+    try {
+      await ddb.send(new TransactWriteCommand({
+        TransactItems: [
+          ownerCheck(userId, setId),
+          { Put: {
+            TableName: TABLE, Item: { PK: `SET#${setId}`, SK: `CATEGORY#${body.slug}`, category: body },
+            ConditionExpression: 'attribute_not_exists(PK)',
+          } },
+        ],
+      }));
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TransactionCanceledException') {
+        console.warn('Category creation transaction cancelled', { setId, slug: body.slug, error: error.message });
+        return err('The category already exists or could not be saved. Refresh and retry.', 409);
+      }
+      throw error;
+    }
     return ok(body, 201);
   }
 
@@ -162,18 +217,49 @@ export const handler = async (
   const catMatch = rawPath.match(/^\/sets\/([^/]+)\/categories\/([^/]+)$/);
   if (method === 'PUT' && catMatch) {
     const [, setId, slug] = catMatch;
-    const body = JSON.parse(event.body ?? '{}') as Category;
-    await ddb.send(new PutCommand({
-      TableName: TABLE,
-      Item: { PK: `SET#${setId}`, SK: `CATEGORY#${slug}`, category: body },
+    if (!await setExists(userId, setId)) return err('Set not found', 404);
+    const { expectedCategory, ...input } = JSON.parse(event.body ?? '{}') as Category & { expectedCategory?: Category };
+    const current = await ddb.send(new GetCommand({
+      TableName: TABLE, Key: { PK: `SET#${setId}`, SK: `CATEGORY#${slug}` }, ConsistentRead: true,
     }));
+    if (!current.Item) return err('Category not found', 404);
+    const previous = current.Item.category as Category;
+    if (expectedCategory !== undefined && !isDeepStrictEqual(expectedCategory, previous)) {
+      return err('The category changed or could not be saved. Refresh and retry.', 409);
+    }
+    const body = categoryFromClient(input, previous);
+    if (!body || !body.name.trim() || body.slug !== slug) return err('Valid name, slug and questions are required');
+    try {
+      await ddb.send(new TransactWriteCommand({
+        TransactItems: [
+          ownerCheck(userId, setId),
+          { Put: {
+            TableName: TABLE, Item: { PK: `SET#${setId}`, SK: `CATEGORY#${slug}`, category: body },
+            ConditionExpression: 'category = :original',
+            ExpressionAttributeValues: { ':original': previous },
+          } },
+        ],
+      }));
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TransactionCanceledException') {
+        console.warn('Category update transaction cancelled', { setId, slug, error: error.message });
+        return err('The category changed or could not be saved. Refresh and retry.', 409);
+      }
+      throw error;
+    }
     return ok(body);
   }
 
   // ── DELETE /sets/{setId}/categories/{slug} ────────────────────────────────
   if (method === 'DELETE' && catMatch) {
     const [, setId, slug] = catMatch;
-    await ddb.send(new DeleteCommand({ TableName: TABLE, Key: { PK: `SET#${setId}`, SK: `CATEGORY#${slug}` } }));
+    if (!await setExists(userId, setId)) return err('Set not found', 404);
+    await ddb.send(new TransactWriteCommand({
+      TransactItems: [
+        ownerCheck(userId, setId),
+        { Delete: { TableName: TABLE, Key: { PK: `SET#${setId}`, SK: `CATEGORY#${slug}` } } },
+      ],
+    }));
     return ok({ deleted: true });
   }
 

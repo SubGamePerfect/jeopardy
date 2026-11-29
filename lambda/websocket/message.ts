@@ -24,6 +24,11 @@ import {
   DeleteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { ApiGatewayManagementApiClient, PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi';
+import { boardForAudience } from '../game/public-board';
+import { lookupQuickConnection } from '../game/quick-connections';
+import { handleQuickTransportMessage } from '../game/quick-transport-message';
+import { BankUnavailableError } from '../question-bank/store';
+import { BoardShortageError } from '../question-bank/generate';
 import {
   WsMessage,
   ServerAction,
@@ -72,6 +77,7 @@ async function getRoom(roomCode: string) {
   const result = await ddb.send(new GetCommand({
     TableName: GAMES_TABLE,
     Key: { PK: `ROOM#${roomCode}`, SK: 'META' },
+    ConsistentRead: true,
   }));
   return result.Item;
 }
@@ -250,6 +256,29 @@ export const handler = async (
   const { domainName, stage } = event.requestContext;
   const apigw = apigwClient(domainName, stage);
 
+  if (process.env.QUICK_GAME_ENABLED === 'true' &&
+      await lookupQuickConnection(ddb, GAMES_TABLE, connId, Date.now())) {
+    try {
+      const result = await handleQuickTransportMessage(ddb, GAMES_TABLE, process.env.QUESTION_BANK_TABLE!, connId, event.body ?? '');
+      await apigw.send(new PostToConnectionCommand({ ConnectionId: connId, Data: Buffer.from(JSON.stringify(result)) }));
+      return { statusCode: 200, body: 'OK' };
+    } catch (error) {
+      console.error('Quick game message failed', error instanceof Error ? error.message : 'Unknown error');
+      const message = error instanceof BankUnavailableError
+        ? 'The question bank is not available yet.'
+        : error instanceof BoardShortageError
+          ? 'Could not find enough suitable questions for a complete board. Try again.'
+          : error instanceof Error && error.name === 'TransactionCanceledException'
+            ? 'The game changed while processing your action. Sync and retry.'
+            : 'Action failed; sync and retry.';
+      await apigw.send(new PostToConnectionCommand({
+        ConnectionId: connId,
+        Data: Buffer.from(JSON.stringify({ action: 'QUICK_ERROR', payload: { message } })),
+      }));
+      return { statusCode: 500, body: 'Quick game action failed' };
+    }
+  }
+
   let msg: WsMessage;
   try {
     msg = JSON.parse(event.body ?? '{}') as WsMessage;
@@ -264,6 +293,9 @@ export const handler = async (
     await send(apigw, connId, 'ERROR', { message: 'Connection not registered' });
     return { statusCode: 400, body: 'Unknown connection' };
   }
+  if (typeof connItem.SK !== 'string' || !connItem.SK.startsWith('CONN#')) {
+    return { statusCode: 403, body: 'Unsupported connection' };
+  }
   const { roomCode } = connItem;
   const role: ConnectionRole = connItem.role ?? (connItem.isHost ? 'host' : 'player');
   const isHost = role === 'host';
@@ -272,6 +304,11 @@ export const handler = async (
   if (!room) {
     await send(apigw, connId, 'ERROR', { message: 'Room not found' });
     return { statusCode: 404, body: 'Room not found' };
+  }
+  if (room.mode === 'quick') return { statusCode: 403, body: 'Quick-game messages are unavailable' };
+  if (isHost && room.hostConnId !== connId) {
+    await send(apigw, connId, 'ERROR', { message: 'Host connection was replaced' });
+    return { statusCode: 403, body: 'Host connection was replaced' };
   }
 
   const connections = await getConnections(roomCode);
@@ -346,7 +383,7 @@ export const handler = async (
           if (bc) buzzedPlayerPayload = { playerId: bc.connId, playerName: bc.playerName };
         }
         await send(apigw, connId, 'GAME_STATE_SYNC', {
-          board: room.board,
+          board: boardForAudience(room.board as Category[], false),
           usedQuestions: room.usedQuestions ?? [],
           scores: buildScores(freshLive),
           activeQuestion: activeQPayload,
@@ -378,7 +415,14 @@ export const handler = async (
         ExpressionAttributeNames: { '#s': 'status' },
         ExpressionAttributeValues: { ':s': 'active', ':c': config, ':f': [] },
       }));
-      await broadcast(apigw, liveConns, 'GAME_STARTED', { board: room.board as Category[], config });
+      await Promise.all([
+        broadcast(apigw, liveConns.filter(c => resolveRole(c) === 'host'), 'GAME_STARTED', {
+          board: boardForAudience(room.board as Category[], true), config,
+        }),
+        broadcast(apigw, liveConns.filter(c => resolveRole(c) !== 'host'), 'GAME_STARTED', {
+          board: boardForAudience(room.board as Category[], false), config,
+        }),
+      ]);
       break;
     }
 
@@ -605,7 +649,7 @@ export const handler = async (
           phase,
           players,
           scores,
-          board: room.board,
+          board: boardForAudience(room.board as Category[], isHost),
           usedQuestions: room.usedQuestions ?? [],
           config,
           failedBuzzPlayers: room.failedBuzzPlayers ?? [],

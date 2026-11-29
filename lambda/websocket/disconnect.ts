@@ -18,6 +18,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { ApiGatewayManagementApiClient, PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi';
 import { ServerAction, WsMessage, ConnectionRole } from '../shared/types';
+import { disconnectQuickTransport } from '../game/quick-transport-connections';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const GAMES_TABLE = process.env.GAMES_TABLE!;
@@ -48,6 +49,11 @@ export const handler = async (
   const connId = event.requestContext.connectionId;
   const { domainName, stage } = event.requestContext;
 
+  if (process.env.QUICK_GAME_ENABLED === 'true' &&
+      await disconnectQuickTransport(ddb, GAMES_TABLE, process.env.QUESTION_BANK_TABLE!, connId)) {
+    return { statusCode: 200, body: 'OK' };
+  }
+
   const connResult = await ddb.send(new QueryCommand({
     TableName: GAMES_TABLE,
     IndexName: 'ConnIdIndex',
@@ -56,6 +62,9 @@ export const handler = async (
   }));
   const connItem = connResult.Items?.[0];
   if (!connItem) return { statusCode: 200, body: 'OK' };
+  if (typeof connItem.SK !== 'string' || !connItem.SK.startsWith('CONN#')) {
+    return { statusCode: 403, body: 'Unsupported connection' };
+  }
 
   const { roomCode } = connItem;
   const role: ConnectionRole = connItem.role ?? (connItem.isHost ? 'host' : 'player');
@@ -75,8 +84,16 @@ export const handler = async (
     TableName: GAMES_TABLE,
     Key: { PK: `ROOM#${roomCode}`, SK: 'META' },
   }));
+  if (meta.Item?.mode === 'quick') return { statusCode: 403, body: 'Quick-game disconnects are unavailable' };
 
   if (role === 'host') {
+    if (meta.Item?.hostConnId !== connId) {
+      await ddb.send(new DeleteCommand({
+        TableName: GAMES_TABLE,
+        Key: { PK: `ROOM#${roomCode}`, SK: `CONN#${connId}` },
+      }));
+      return { statusCode: 200, body: 'OK' };
+    }
     if (meta.Item?.status !== 'active') {
       // Lobby or ended — delete host record and mark room ended
       await ddb.send(new DeleteCommand({

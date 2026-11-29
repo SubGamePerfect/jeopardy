@@ -10,6 +10,8 @@ import { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { Category } from '../shared/types';
+import { randomInt } from 'crypto';
+import { capabilityDigest, newRoomCapability } from './room-capability';
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const SETS_TABLE = process.env.SETS_TABLE!;
@@ -18,20 +20,8 @@ const GAMES_TABLE = process.env.GAMES_TABLE!;
 const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // ambiguous chars removed
 function randomCode(): string {
   let code = '';
-  for (let i = 0; i < 4; i++) code += CHARS[Math.floor(Math.random() * CHARS.length)];
+  for (let i = 0; i < 4; i++) code += CHARS[randomInt(CHARS.length)];
   return code;
-}
-
-async function uniqueCode(): Promise<string> {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const code = randomCode();
-    const existing = await ddb.send(new GetCommand({
-      TableName: GAMES_TABLE,
-      Key: { PK: `ROOM#${code}`, SK: 'META' },
-    }));
-    if (!existing.Item) return code;
-  }
-  throw new Error('Could not generate unique room code');
 }
 
 export const handler = async (
@@ -80,28 +70,28 @@ export const handler = async (
     };
   }
 
-  const roomCode = await uniqueCode();
   const ttl = Math.floor(Date.now() / 1000) + 24 * 60 * 60; // 24 hours
-
-  await ddb.send(new PutCommand({
-    TableName: GAMES_TABLE,
-    Item: {
-      PK: `ROOM#${roomCode}`,
-      SK: 'META',
-      roomCode,
-      setId,
-      hostUserId: userId,
-      hostConnId: null,        // set when host opens WS connection
-      status: 'lobby',
-      board,
-      usedQuestions: [],
-      ttl,
-    },
-  }));
-
-  return {
-    statusCode: 200,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ roomCode }),
-  };
+  const hostCapability = newRoomCapability();
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const roomCode = randomCode();
+    try {
+      await ddb.send(new PutCommand({
+        TableName: GAMES_TABLE,
+        Item: {
+          PK: `ROOM#${roomCode}`, SK: 'META', roomCode, setId, hostUserId: userId,
+          hostCapabilityHash: capabilityDigest(hostCapability), hostConnId: null, status: 'lobby',
+          board, usedQuestions: [], ttl,
+        },
+        ConditionExpression: 'attribute_not_exists(PK)',
+      }));
+      return {
+        statusCode: 200,
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        body: JSON.stringify({ roomCode, hostCapability }),
+      };
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== 'ConditionalCheckFailedException') throw error;
+    }
+  }
+  throw new Error('Could not generate unique room code');
 };

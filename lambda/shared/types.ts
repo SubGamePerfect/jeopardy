@@ -19,6 +19,12 @@ export interface Question {
   value: 100 | 200 | 300 | 400 | 500;
   clue: string;
   answer: string;
+  bankOrigin?: {
+    bankVersion: string;
+    questionId: string;
+    revision: string;
+    aliases: string[];
+  };
 }
 
 // ─── Game config ────────────────────────────────────────────────────────────────

@@ -1,0 +1,75 @@
+import { randomInt } from 'crypto';
+import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { QuestionBank } from '../question-bank/store';
+import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
+import { applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
+import { lookupQuickConnection } from './quick-connections';
+import { quickGamePublicState } from './quick-game';
+import { readQuickLobbyView } from './quick-lobby-view';
+import { startQuickLobby } from './quick-start';
+import { readQuickGameState } from './quick-sync';
+import { QUICK_TIMING } from './quick-timing';
+
+function isValue(value: unknown): value is QuestionValue {
+  return QUESTION_VALUES.some(item => item === value);
+}
+
+export async function handleQuickTransportMessage(
+  ddb: DynamoDBDocumentClient, gamesTable: string, bankTable: string,
+  connectionId: string, body: string, clock: () => number = Date.now,
+) {
+  if (!gamesTable || !bankTable || typeof body !== 'string' || Buffer.byteLength(body, 'utf8') > 2048) {
+    throw new Error('Invalid quick game message');
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('Invalid quick game message');
+    throw error;
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid quick game message');
+  const message = value as Record<string, unknown>;
+  const now = clock();
+  const connection = await lookupQuickConnection(ddb, gamesTable, connectionId, now);
+  if (!connection) throw new Error('Quick connection is unavailable');
+  const roomCode = connection.roomCode;
+  if (message.action === 'QUICK_SYNC') {
+    if (typeof message.afterSequence !== 'number' || !Number.isSafeInteger(message.afterSequence) || message.afterSequence < 0) {
+      throw new Error('Invalid quick game cursor');
+    }
+    const room = await ddb.send(new GetCommand({
+      TableName: gamesTable, Key: { PK: `ROOM#${roomCode}`, SK: 'META' }, ConsistentRead: true,
+    }));
+    if (room.Item?.status === 'lobby') {
+      return { action: 'QUICK_LOBBY', payload: await readQuickLobbyView(ddb, gamesTable, connectionId, now) };
+    }
+    return { action: 'QUICK_STATE', payload: await readQuickGameState(
+      ddb, gamesTable, roomCode, { role: 'connection', connectionId }, message.afterSequence, now,
+    ) };
+  }
+  if (message.action === 'QUICK_START') {
+    if (connection.role !== 'display' || typeof message.capability !== 'string') {
+      throw new Error('Display authorization required');
+    }
+    const started = await startQuickLobby(ddb, gamesTable, bankTable, new QuestionBank(ddb, bankTable),
+      roomCode, message.capability, QUICK_TIMING, clock, randomInt, connectionId);
+    return { action: 'QUICK_STARTED', payload: {
+      state: quickGamePublicState(started.session.game), revision: started.session.revision,
+      deadline: started.session.deadline, repeatedParticipantHistory: started.repeatedParticipantHistory,
+    } };
+  }
+  if (connection.role !== 'player') throw new Error('Player authorization required');
+  let action: QuickPlayerAction;
+  if (message.action === 'QUICK_SELECT' && typeof message.categorySlug === 'string' && isValue(message.value)) {
+    action = { type: 'select', categorySlug: message.categorySlug, value: message.value };
+  } else if (message.action === 'QUICK_BUZZ') {
+    action = { type: 'buzz' };
+  } else if (message.action === 'QUICK_ANSWER' && typeof message.answer === 'string') {
+    action = { type: 'answer', answer: message.answer };
+  } else {
+    throw new Error('Invalid quick game action');
+  }
+  const result = await applyQuickPlayerAction(ddb, gamesTable, bankTable, roomCode, connectionId, action, QUICK_TIMING, clock);
+  return { action: 'QUICK_ACTION_APPLIED', payload: { revision: result.revision } };
+}

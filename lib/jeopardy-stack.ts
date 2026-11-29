@@ -11,6 +11,10 @@ import * as acm from 'aws-cdk-lib/aws-certificatemanager';
 import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
+import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
+import * as eventSources from 'aws-cdk-lib/aws-lambda-event-sources';
+import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
 import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import {
   HttpApi,
@@ -29,6 +33,7 @@ import * as path from 'path';
 export interface JeopardyStackProps extends cdk.StackProps {
   domainName: string;       // e.g. jeopardy.allmon.digital
   hostedZoneName: string;   // e.g. allmon.digital
+  isolatedTest?: boolean;
 }
 
 // ── Stack ──────────────────────────────────────────────────────────────────────
@@ -38,21 +43,27 @@ export class JeopardyStack extends cdk.Stack {
     super(scope, id, props);
 
     const { domainName, hostedZoneName } = props;
+    const isolatedTest = props.isolatedTest === true;
+    if (isolatedTest && this.stackName !== 'JeopardyIsolatedTestStack') {
+      throw new Error('Isolated test resources require the JeopardyIsolatedTestStack stack name');
+    }
+    const quickGameContext = this.node.tryGetContext('enableQuickGame');
+    const quickGameEnabled = quickGameContext === true || quickGameContext === 'true';
 
     // ── Hosted Zone lookup ──────────────────────────────────────────────────
-    const hostedZone = route53.HostedZone.fromLookup(this, 'HostedZone', {
+    const hostedZone = isolatedTest ? undefined : route53.HostedZone.fromLookup(this, 'HostedZone', {
       domainName: hostedZoneName,
     });
 
     // ── ACM Certificate (must be in us-east-1 for CloudFront) ──────────────
-    const certificate = new acm.Certificate(this, 'Certificate', {
+    const certificate = hostedZone ? new acm.Certificate(this, 'Certificate', {
       domainName,
       validation: acm.CertificateValidation.fromDns(hostedZone),
-    });
+    }) : undefined;
 
     // ── Cognito User Pool ───────────────────────────────────────────────────
     const userPool = new cognito.UserPool(this, 'UserPool', {
-      userPoolName: 'JeopardyHosts',
+      ...(isolatedTest ? {} : { userPoolName: 'JeopardyHosts' }),
       selfSignUpEnabled: true,
       signInAliases: { email: true },
       autoVerify: { email: true },
@@ -69,36 +80,45 @@ export class JeopardyStack extends cdk.Stack {
 
     const userPoolClient = new cognito.UserPoolClient(this, 'UserPoolClient', {
       userPool,
-      userPoolClientName: 'JeopardyWebClient',
+      ...(isolatedTest ? {} : { userPoolClientName: 'JeopardyWebClient' }),
       authFlows: {
         userSrp: true,
       },
       oAuth: {
         flows: { authorizationCodeGrant: true },
         scopes: [cognito.OAuthScope.EMAIL, cognito.OAuthScope.OPENID, cognito.OAuthScope.PROFILE],
-        callbackUrls: [`https://${domainName}/`],
-        logoutUrls: [`https://${domainName}/`],
+        callbackUrls: [isolatedTest ? 'http://localhost:5173/' : `https://${domainName}/`],
+        logoutUrls: [isolatedTest ? 'http://localhost:5173/' : `https://${domainName}/`],
       },
       preventUserExistenceErrors: true,
     });
 
     // ── DynamoDB — Sets table ───────────────────────────────────────────────
     const setsTable = new dynamodb.TableV2(this, 'SetsTable', {
-      tableName: 'JeopardySets',
+      ...(isolatedTest ? {} : { tableName: 'JeopardySets' }),
       partitionKey: { name: 'PK', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
       billing: dynamodb.Billing.onDemand(),
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
+    const questionBankTable = new dynamodb.TableV2(this, 'QuestionBankTable', {
+      partitionKey: { name: 'PK', type: dynamodb.AttributeType.STRING },
+      sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
+      billing: dynamodb.Billing.onDemand(),
+      timeToLiveAttribute: 'ttl',
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+
     // ── DynamoDB — Games table ──────────────────────────────────────────────
     const gamesTable = new dynamodb.TableV2(this, 'GamesTable', {
-      tableName: 'JeopardyGames',
+      ...(isolatedTest ? {} : { tableName: 'JeopardyGames' }),
       partitionKey: { name: 'PK', type: dynamodb.AttributeType.STRING },
       sortKey: { name: 'SK', type: dynamodb.AttributeType.STRING },
       billing: dynamodb.Billing.onDemand(),
       timeToLiveAttribute: 'ttl',
       removalPolicy: cdk.RemovalPolicy.DESTROY,
+      dynamoStream: dynamodb.StreamViewType.NEW_AND_OLD_IMAGES,
       globalSecondaryIndexes: [
         {
           indexName: 'ConnIdIndex',
@@ -130,16 +150,29 @@ export class JeopardyStack extends cdk.Stack {
       ...commonLambdaProps,
       entry: path.join(__dirname, '../lambda/sets/handler.ts'),
       handler: 'handler',
-      functionName: 'JeopardySetsHandler',
+      ...(isolatedTest ? {} : { functionName: 'JeopardySetsHandler' }),
     });
     setsTable.grantReadWriteData(setsHandler);
+
+    const generateSetHandler = new lambdaNodejs.NodejsFunction(this, 'GenerateSetHandler', {
+      ...commonLambdaProps,
+      environment: {
+        ...commonLambdaProps.environment,
+        QUESTION_BANK_TABLE: questionBankTable.tableName,
+      },
+      entry: path.join(__dirname, '../lambda/sets/generate.ts'),
+      handler: 'handler',
+      timeout: cdk.Duration.seconds(25),
+    });
+    setsTable.grantReadWriteData(generateSetHandler);
+    questionBankTable.grantReadWriteData(generateSetHandler);
 
     // ── Lambda — Host Game ──────────────────────────────────────────────────
     const hostGameHandler = new lambdaNodejs.NodejsFunction(this, 'HostGameHandler', {
       ...commonLambdaProps,
       entry: path.join(__dirname, '../lambda/game/hostGame.ts'),
       handler: 'handler',
-      functionName: 'JeopardyHostGame',
+      ...(isolatedTest ? {} : { functionName: 'JeopardyHostGame' }),
     });
     setsTable.grantReadData(hostGameHandler);
     gamesTable.grantReadWriteData(hostGameHandler);
@@ -147,37 +180,95 @@ export class JeopardyStack extends cdk.Stack {
     // ── Lambda — WebSocket Connect ──────────────────────────────────────────
     const wsConnectHandler = new lambdaNodejs.NodejsFunction(this, 'WsConnectHandler', {
       ...commonLambdaProps,
+      environment: { ...commonLambdaProps.environment, QUICK_GAME_ENABLED: String(quickGameEnabled),
+        QUESTION_BANK_TABLE: questionBankTable.tableName },
       entry: path.join(__dirname, '../lambda/websocket/connect.ts'),
       handler: 'handler',
-      functionName: 'JeopardyWsConnect',
+      ...(isolatedTest ? {} : { functionName: 'JeopardyWsConnect' }),
     });
     gamesTable.grantReadWriteData(wsConnectHandler);
 
     // ── Lambda — WebSocket Disconnect ───────────────────────────────────────
     const wsDisconnectHandler = new lambdaNodejs.NodejsFunction(this, 'WsDisconnectHandler', {
       ...commonLambdaProps,
+      environment: { ...commonLambdaProps.environment, QUICK_GAME_ENABLED: String(quickGameEnabled),
+        QUESTION_BANK_TABLE: questionBankTable.tableName },
       entry: path.join(__dirname, '../lambda/websocket/disconnect.ts'),
       handler: 'handler',
-      functionName: 'JeopardyWsDisconnect',
+      ...(isolatedTest ? {} : { functionName: 'JeopardyWsDisconnect' }),
     });
     gamesTable.grantReadWriteData(wsDisconnectHandler);
 
     // ── Lambda — WebSocket Message ──────────────────────────────────────────
     const wsMsgHandler = new lambdaNodejs.NodejsFunction(this, 'WsMsgHandler', {
       ...commonLambdaProps,
+      environment: { ...commonLambdaProps.environment, QUICK_GAME_ENABLED: String(quickGameEnabled),
+        QUESTION_BANK_TABLE: questionBankTable.tableName },
       entry: path.join(__dirname, '../lambda/websocket/message.ts'),
       handler: 'handler',
-      functionName: 'JeopardyWsMessage',
+      ...(isolatedTest ? {} : { functionName: 'JeopardyWsMessage' }),
       timeout: cdk.Duration.seconds(29),
     });
     gamesTable.grantReadWriteData(wsMsgHandler);
+    if (quickGameEnabled) {
+      questionBankTable.grantReadWriteData(wsConnectHandler);
+      questionBankTable.grantReadWriteData(wsDisconnectHandler);
+      questionBankTable.grantReadWriteData(wsMsgHandler);
+    }
+
+    const deadlineFailures = new sqs.Queue(this, 'QuickDeadlineFailures', {
+      retentionPeriod: cdk.Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+    });
+    const deadlineQueue = new sqs.Queue(this, 'QuickDeadlineQueue', {
+      visibilityTimeout: cdk.Duration.seconds(120),
+      retentionPeriod: cdk.Duration.days(4),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      deadLetterQueue: { queue: deadlineFailures, maxReceiveCount: 5 },
+    });
+    const streamFailures = new sqs.Queue(this, 'QuickStreamFailures', {
+      retentionPeriod: cdk.Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+    });
+    const deadlineStreamHandler = new lambdaNodejs.NodejsFunction(this, 'QuickDeadlineStreamHandler', {
+      ...commonLambdaProps,
+      entry: path.join(__dirname, '../lambda/game/quick-deadline-stream.ts'),
+      handler: 'handler',
+      environment: { ...commonLambdaProps.environment, QUICK_DEADLINE_QUEUE_URL: deadlineQueue.queueUrl },
+    });
+    deadlineQueue.grantSendMessages(deadlineStreamHandler);
+    deadlineStreamHandler.addEventSource(new eventSources.DynamoEventSource(gamesTable, {
+      startingPosition: lambda.StartingPosition.TRIM_HORIZON,
+      batchSize: 10,
+      bisectBatchOnError: true,
+      retryAttempts: 5,
+      onFailure: new destinations.SqsDestination(streamFailures),
+    }));
+    const deadlineWorker = new lambdaNodejs.NodejsFunction(this, 'QuickDeadlineWorker', {
+      ...commonLambdaProps,
+      entry: path.join(__dirname, '../lambda/game/quick-deadline-worker.ts'),
+      handler: 'handler',
+      environment: { ...commonLambdaProps.environment, QUESTION_BANK_TABLE: questionBankTable.tableName },
+    });
+    gamesTable.grantReadWriteData(deadlineWorker);
+    questionBankTable.grantReadWriteData(deadlineWorker);
+    deadlineWorker.addEventSource(new eventSources.SqsEventSource(deadlineQueue, {
+      batchSize: 10, reportBatchItemFailures: true, maxConcurrency: 5,
+    }));
+    for (const [id, queue] of [['Deadline', deadlineFailures], ['Stream', streamFailures]] as const) {
+      new cloudwatch.Alarm(this, `Quick${id}FailuresAlarm`, {
+        metric: queue.metricApproximateNumberOfMessagesVisible({ period: cdk.Duration.minutes(1) }),
+        threshold: 1, evaluationPeriods: 1, comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+    }
 
     // ── HTTP API (v2) ───────────────────────────────────────────────────────
     const httpApi = new HttpApi(this, 'HttpApi', {
       apiName: 'JeopardyHttpApi',
       corsPreflight: {
         allowOrigins: [
-          `https://${domainName}`,
+          ...(isolatedTest ? [] : [`https://${domainName}`]),
           'http://localhost:5173',
           'http://localhost:4173',
         ],
@@ -192,7 +283,19 @@ export class JeopardyStack extends cdk.Stack {
     });
 
     const setsIntegration = new HttpLambdaIntegration('SetsIntegration', setsHandler);
+    const generateSetIntegration = new HttpLambdaIntegration('GenerateSetIntegration', generateSetHandler);
     const hostGameIntegration = new HttpLambdaIntegration('HostGameIntegration', hostGameHandler);
+
+    if (quickGameEnabled) {
+      const quickHttpHandler = new lambdaNodejs.NodejsFunction(this, 'QuickHttpHandler', {
+        ...commonLambdaProps, entry: path.join(__dirname, '../lambda/game/quick-http.ts'), handler: 'handler',
+      });
+      gamesTable.grantReadWriteData(quickHttpHandler);
+      const quickHttpIntegration = new HttpLambdaIntegration('QuickHttpIntegration', quickHttpHandler);
+      for (const route of ['/quick/rooms', '/quick/rooms/{roomCode}/players']) {
+        httpApi.addRoutes({ path: route, methods: [HttpMethod.POST], integration: quickHttpIntegration });
+      }
+    }
 
     // Sets CRUD routes (all require auth)
     const setRoutes: Array<{ path: string; method: HttpMethod }> = [
@@ -212,6 +315,12 @@ export class JeopardyStack extends cdk.Stack {
         methods: [route.method],
         integration: setsIntegration,
         authorizer: cognitoAuthorizer,
+      });
+    }
+
+    for (const path of ['/sets/{setId}/generate-category', '/sets/{setId}/generate-board', '/sets/{setId}/categories/{slug}/generate']) {
+      httpApi.addRoutes({
+        path, methods: [HttpMethod.POST], integration: generateSetIntegration, authorizer: cognitoAuthorizer,
       });
     }
 
@@ -252,85 +361,96 @@ export class JeopardyStack extends cdk.Stack {
     wsMsgHandler.addToRolePolicy(wsManagePolicy);
     wsDisconnectHandler.addToRolePolicy(wsManagePolicy);
 
-    // ── S3 Bucket — Frontend ────────────────────────────────────────────────
-    const frontendBucket = new s3.Bucket(this, 'FrontendBucket', {
-      bucketName: `jeopardy-frontend-${this.account}`,
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-      autoDeleteObjects: true,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-    });
+    if (hostedZone && certificate) {
+      // ── S3 Bucket — Frontend ────────────────────────────────────────────────
+      const frontendBucket = new s3.Bucket(this, 'FrontendBucket', {
+        bucketName: `jeopardy-frontend-${this.account}`,
+        blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+        autoDeleteObjects: true,
+        encryption: s3.BucketEncryption.S3_MANAGED,
+      });
 
-    // ── CloudFront — SPA + API proxy ────────────────────────────────────────
-    const spaRewriteFn = new cloudfront.Function(this, 'SpaRewriteFn', {
-      functionName: 'JeopardySpaRewrite',
-      code: cloudfront.FunctionCode.fromInline(
-        `function handler(event) {
-  var uri = event.request.uri;
-  if (uri.lastIndexOf('.') > uri.lastIndexOf('/')) return event.request;
-  event.request.uri = '/index.html';
-  return event.request;
-}`
-      ),
-      runtime: cloudfront.FunctionRuntime.JS_2_0,
-    });
+      // ── CloudFront — SPA + API proxy ────────────────────────────────────────
+      const spaRewriteFn = new cloudfront.Function(this, 'SpaRewriteFn', {
+        functionName: 'JeopardySpaRewrite',
+        code: cloudfront.FunctionCode.fromInline(
+          `function handler(event) {
+    var uri = event.request.uri;
+    if (uri.lastIndexOf('.') > uri.lastIndexOf('/')) return event.request;
+    event.request.uri = '/index.html';
+    return event.request;
+  }`
+        ),
+        runtime: cloudfront.FunctionRuntime.JS_2_0,
+      });
 
-    const httpApiOriginUrl = `${httpApi.apiId}.execute-api.${this.region}.amazonaws.com`;
+      const httpApiOriginUrl = `${httpApi.apiId}.execute-api.${this.region}.amazonaws.com`;
 
-    const distribution = new cloudfront.Distribution(this, 'Distribution', {
-      comment: `Jeopardy — ${domainName}`,
-      domainNames: [domainName],
-      certificate,
-      defaultRootObject: 'index.html',
-      httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
-      priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+      const distribution = new cloudfront.Distribution(this, 'Distribution', {
+        comment: `Jeopardy — ${domainName}`,
+        domainNames: [domainName],
+        certificate,
+        defaultRootObject: 'index.html',
+        httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
+        priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
 
-      defaultBehavior: {
-        origin: origins.S3BucketOrigin.withOriginAccessControl(frontendBucket),
-        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-        cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
-        functionAssociations: [
-          {
-            function: spaRewriteFn,
-            eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
-          },
-        ],
-      },
-
-      additionalBehaviors: {
-        '/api/*': {
-          origin: new origins.HttpOrigin(httpApiOriginUrl, {
-            protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
-          }),
+        defaultBehavior: {
+          origin: origins.S3BucketOrigin.withOriginAccessControl(frontendBucket),
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
-          originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
-          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+          functionAssociations: [
+            {
+              function: spaRewriteFn,
+              eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+            },
+          ],
         },
-      },
-    });
 
-    // ── Route 53 — Alias record ─────────────────────────────────────────────
-    new route53.ARecord(this, 'AliasRecord', {
-      zone: hostedZone,
-      recordName: domainName,
-      target: route53.RecordTarget.fromAlias(new route53Targets.CloudFrontTarget(distribution)),
-    });
+        additionalBehaviors: {
+          '/api/*': {
+            origin: new origins.HttpOrigin(httpApiOriginUrl, {
+              protocolPolicy: cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
+            }),
+            viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+            cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+            originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
+            allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          },
+        },
+      });
 
-    // ── Frontend deployment (builds frontend/dist into S3 + invalidates CF) ─
-    new s3deploy.BucketDeployment(this, 'FrontendDeployment', {
-      sources: [s3deploy.Source.asset(path.join(__dirname, '../frontend/dist'))],
-      destinationBucket: frontendBucket,
-      distribution,
-      distributionPaths: ['/*'],
-      memoryLimit: 512,
-    });
+      // ── Route 53 — Alias record ─────────────────────────────────────────────
+      new route53.ARecord(this, 'AliasRecord', {
+        zone: hostedZone,
+        recordName: domainName,
+        target: route53.RecordTarget.fromAlias(new route53Targets.CloudFrontTarget(distribution)),
+      });
 
-    // ── Stack outputs ───────────────────────────────────────────────────────
-    new cdk.CfnOutput(this, 'SiteUrl', {
-      value: `https://${domainName}`,
-      description: 'Frontend URL',
-    });
+      // ── Frontend deployment (builds frontend/dist into S3 + invalidates CF) ─
+      new s3deploy.BucketDeployment(this, 'FrontendDeployment', {
+        sources: [s3deploy.Source.asset(path.join(__dirname, '../frontend/dist'))],
+        destinationBucket: frontendBucket,
+        distribution,
+        distributionPaths: ['/*'],
+        memoryLimit: 512,
+      });
+
+      // ── Stack outputs ───────────────────────────────────────────────────────
+      new cdk.CfnOutput(this, 'SiteUrl', {
+        value: `https://${domainName}`,
+        description: 'Frontend URL',
+      });
+      new cdk.CfnOutput(this, 'FrontendBucketName', {
+        value: frontendBucket.bucketName,
+        description: 'S3 bucket — upload frontend dist here',
+      });
+      new cdk.CfnOutput(this, 'CloudFrontDistributionId', {
+        value: distribution.distributionId,
+        description: 'CloudFront distribution ID — use for cache invalidation after deploy',
+      });
+    }
+
     new cdk.CfnOutput(this, 'HttpApiUrl', {
       value: httpApi.apiEndpoint,
       description: 'HTTP API base URL (also proxied via CloudFront at /api)',
@@ -347,13 +467,10 @@ export class JeopardyStack extends cdk.Stack {
       value: userPoolClient.userPoolClientId,
       description: 'Cognito App Client ID',
     });
-    new cdk.CfnOutput(this, 'FrontendBucketName', {
-      value: frontendBucket.bucketName,
-      description: 'S3 bucket — upload frontend dist here',
-    });
-    new cdk.CfnOutput(this, 'CloudFrontDistributionId', {
-      value: distribution.distributionId,
-      description: 'CloudFront distribution ID — use for cache invalidation after deploy',
-    });
+    if (isolatedTest) {
+      new cdk.CfnOutput(this, 'QuestionBankTableName', { value: questionBankTable.tableName });
+      new cdk.CfnOutput(this, 'GamesTableName', { value: gamesTable.tableName });
+      new cdk.CfnOutput(this, 'SetsTableName', { value: setsTable.tableName });
+    }
   }
 }
