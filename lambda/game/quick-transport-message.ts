@@ -1,6 +1,7 @@
 import { randomInt } from 'crypto';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
-import { QuestionBank } from '../question-bank/store';
+import { S3Client } from '@aws-sdk/client-s3';
+import { S3IndexStore, TopicBank } from '../question-bank/topic-bank';
 import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
 import { applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
 import { lookupQuickConnection } from './quick-connections';
@@ -9,6 +10,12 @@ import { readQuickLobbyView } from './quick-lobby-view';
 import { startQuickLobby } from './quick-start';
 import { readQuickGameState } from './quick-sync';
 import { QUICK_TIMING } from './quick-timing';
+
+let cachedBank: TopicBank | undefined;
+function topicBank(ddb: DynamoDBDocumentClient, bankTable: string): TopicBank {
+  cachedBank ??= new TopicBank(ddb, bankTable, new S3IndexStore(new S3Client({}), process.env.INDEX_BUCKET!));
+  return cachedBank;
+}
 
 function isValue(value: unknown): value is QuestionValue {
   return QUESTION_VALUES.some(item => item === value);
@@ -52,7 +59,7 @@ export async function handleQuickTransportMessage(
     if (connection.role !== 'display' || typeof message.capability !== 'string') {
       throw new Error('Display authorization required');
     }
-    const started = await startQuickLobby(ddb, gamesTable, bankTable, new QuestionBank(ddb, bankTable),
+    const started = await startQuickLobby(ddb, gamesTable, bankTable, topicBank(ddb, bankTable),
       roomCode, message.capability, QUICK_TIMING, clock, randomInt, connectionId);
     return { action: 'QUICK_STARTED', payload: {
       state: quickGamePublicState(started.session.game), revision: started.session.revision,

@@ -44,7 +44,7 @@ describe('quick game persistence', () => {
     expect(writes[0].Update.ExpressionAttributeValues[':revision']).toBe(3);
     expect(writes[0].Update.UpdateExpression).toContain('quickBankVersion = :bankVersion');
     expect(writes[0].Update.ExpressionAttributeValues[':bankVersion']).toBe('v1');
-    expect(writes[1].ConditionCheck.ConditionExpression).toContain('clearedSources');
+    expect(writes[1].ConditionCheck.ExpressionAttributeValues[':format']).toBe('topic-index-v1');
     expect(writes[1].ConditionCheck.ExpressionAttributeValues[':version']).toBe('v1');
     expect(writes[2].Put.Item.SK).toBe('EVENT#0000000000000001');
     expect(writes[3].Put.Item.SK).toBe('EVENT#0000000000000002');

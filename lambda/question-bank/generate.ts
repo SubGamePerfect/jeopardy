@@ -6,6 +6,8 @@ export interface BankCategory {
   id: string;
   name: string;
   slug: string;
+  /** Broad topic group, used to keep a board's categories varied. */
+  group?: string;
 }
 
 export interface GeneratedCategory {

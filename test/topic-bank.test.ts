@@ -1,0 +1,204 @@
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, BatchGetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { assignSlots } from '../lambda/question-bank/assignment';
+import { checkFit, ModelClient } from '../lambda/question-bank/bedrock';
+import { generateGroundedQuestions } from '../lambda/question-bank/grounded';
+import { consumeGenerationQuota, RateLimitError, reportQuestion } from '../lambda/question-bank/limits';
+import { questionFingerprint } from '../lambda/question-bank/records';
+import { SeedMapper } from '../lambda/question-bank/seed-mapper';
+import { EMBEDDING_DIMENSIONS, IndexRow, INDEX_FORMAT, quantize, TopicIndex } from '../lambda/question-bank/topic-index';
+import { TopicBank } from '../lambda/question-bank/topic-bank';
+
+function axis(...weights: [number, number][]): number[] {
+  const vector = Array<number>(EMBEDDING_DIMENSIONS).fill(0);
+  for (const [dimension, weight] of weights) vector[dimension] = weight;
+  return vector;
+}
+
+interface Fixture { clue: string; answer: string; topics: number[]; band: number; percent: number; board?: number; vector: number[] }
+
+function buildIndex(fixtures: Fixture[], topics = ['science.space', 'geo.rivers']) {
+  const questions: IndexRow[] = fixtures.map((item, index) => [
+    questionFingerprint(item.clue, item.answer), item.clue, item.answer, [], [`triviaqa|fixture|${index}`],
+    item.topics, 0, item.band, item.percent, item.board ?? -1,
+  ]);
+  const vectors = new Uint8Array(fixtures.length * EMBEDDING_DIMENSIONS);
+  fixtures.forEach((item, index) => vectors.set(new Uint8Array(quantize(item.vector).buffer), index * EMBEDDING_DIMENSIONS));
+  const meta = { format: INDEX_FORMAT, version: 'v2', dimensions: EMBEDDING_DIMENSIONS, topics, answerTypes: ['person'], questions };
+  return { meta, vectors, index: TopicIndex.decode(meta, vectors) };
+}
+
+const spaceFixtures: Fixture[] = [1, 2, 3, 4, 5].flatMap(band => [0, 1].map(copy => ({
+  clue: `Space clue ${band}-${copy}`, answer: `Space answer ${band}-${copy}`, topics: [0], band, percent: 100 - band * 18 - copy,
+  board: 0, vector: axis([0, 1], [1, 0.1 * copy]),
+})));
+const riverFixture: Fixture = { clue: 'River clue', answer: 'Nile', topics: [1], band: 3, percent: 50, vector: axis([2, 1]) };
+
+describe('topic index', () => {
+  test('rejects metadata whose rows do not match their fingerprints or vectors', () => {
+    const { meta, vectors } = buildIndex([riverFixture]);
+    expect(() => TopicIndex.decode({ ...meta, questions: [[...meta.questions[0]].map((v, i) => i === 2 ? 'Amazon' : v)] }, vectors)).toThrow();
+    expect(() => TopicIndex.decode(meta, vectors.slice(1))).toThrow();
+    expect(() => TopicIndex.decode({ ...meta, version: 'a#b' }, vectors)).toThrow();
+  });
+
+  test('ranks by embedding similarity with topic bonuses and honours exclusions', () => {
+    const { index } = buildIndex([...spaceFixtures, riverFixture]);
+    const query = quantize(axis([0, 0.2], [2, 1]));
+    const [top] = index.search(query, { limit: 3 });
+    expect(top.question.record.answer).toBe('Nile');
+    const boosted = index.search(quantize(axis([0, 0.5], [2, 0.5])), { topics: ['science.space'], limit: 1 });
+    expect(boosted[0].question.topics).toEqual(['science.space']);
+    const excluded = index.search(query, { limit: 1, exclude: new Set([questionFingerprint('River clue', 'Nile')]) });
+    expect(excluded[0].question.record.answer).not.toBe('Nile');
+    expect(index.boardPool('science.space')).toHaveLength(10);
+    expect(index.boardPool('geo.rivers')).toHaveLength(0);
+  });
+});
+
+describe('slot assignment', () => {
+  test('finds the global minimum rather than a greedy choice and reports infeasibility', () => {
+    const costs = [[1, 2], [1, 100]];
+    expect(assignSlots(2, 2, (slot, candidate) => costs[slot][candidate])).toEqual([1, 0]);
+    expect(assignSlots(2, 2, (_, candidate) => candidate === 0 ? 1 : undefined)).toBeUndefined();
+  });
+});
+
+describe('fit check', () => {
+  const items = [{ id: 'a', clue: 'c1', answer: 'a1' }, { id: 'b', clue: 'c2', answer: 'a2' }, { id: 'c', clue: 'c3', answer: 'a3' }];
+  const model = (reply: string): ModelClient => ({ converse: jest.fn().mockResolvedValue(reply), embed: jest.fn() });
+  test('accepts only explicit true verdicts and rejects replies covering too few questions', async () => {
+    expect(await checkFit(model('```json\n[["q0", true], ["q1", false]]\n```'), { name: 'x', description: 'y' }, items)).toEqual(new Set(['a']));
+    await expect(checkFit(model('[]'), { name: 'x', description: 'y' }, items)).rejects.toThrow();
+  });
+});
+
+function fakeDb(handlers: { usage?: Record<string, number> } = {}) {
+  const store = new Map<string, Record<string, unknown>>();
+  const send = jest.fn(async (command: unknown) => {
+    if (command instanceof GetCommand) return { Item: store.get(JSON.stringify(command.input.Key)) };
+    if (command instanceof PutCommand) {
+      store.set(JSON.stringify({ PK: command.input.Item!.PK, SK: command.input.Item!.SK }), command.input.Item!);
+      return {};
+    }
+    if (command instanceof QueryCommand) return { Items: [] };
+    if (command instanceof BatchGetCommand) {
+      const [table, request] = Object.entries(command.input.RequestItems!)[0];
+      return { Responses: { [table]: (request.Keys ?? []).flatMap(key => {
+        const at = handlers.usage?.[`${key.PK}|${key.SK}`];
+        return at === undefined ? [] : [{ ...key, lastUsedAt: at }];
+      }) } };
+    }
+    throw new Error(`Unexpected ${(command as object).constructor.name}`);
+  });
+  return { send, db: { send } as unknown as DynamoDBDocumentClient };
+}
+
+describe('seed mapper', () => {
+  function setup(fitReply: (user: string) => string, usage: Record<string, number> = {}) {
+    const { index } = buildIndex([...spaceFixtures, riverFixture]);
+    const { db, send } = fakeDb({ usage });
+    const bank = new TopicBank(db, 'bank', { load: async () => index });
+    jest.spyOn(bank, 'active').mockResolvedValue(index);
+    const converse = jest.fn(async (system: string, user: string) => system.includes('interpret')
+      ? JSON.stringify({ kind: user.includes('Rhymes') ? 'wordplay' : 'topic', description: 'Space exploration', topics: ['science.space'], answerTypes: [] })
+      : fitReply(user));
+    const model: ModelClient = { converse, embed: jest.fn(async () => axis([0, 1])) };
+    return { mapper: new SeedMapper(bank, model, db, 'bank', { random: () => 0.5 }), converse, send };
+  }
+
+  test('fills each value with an accepted question near its difficulty band', async () => {
+    const { mapper } = setup(user => JSON.stringify([...user.matchAll(/"id":"(q\d+)"/g)].map(match => [match[1], true])));
+    const result = await mapper.map({ name: 'Space', values: [100, 300, 500], userIds: ['u'], excludedIds: new Set() });
+    expect(result.missing).toEqual([]);
+    expect(result.selected.map(item => [item.value, item.question.clue.split(' ')[2][0]])).toEqual([[100, '1'], [300, '3'], [500, '5']]);
+    expect(result.categoryId).toMatch(/^v2#seed:/);
+  });
+
+  test('marks values missing when the fit check rejects candidates and prefers questions the player has not seen', async () => {
+    const seen = questionFingerprint('Space clue 2-0', 'Space answer 2-0');
+    const { mapper } = setup(user => JSON.stringify([...user.matchAll(/"id":"(q\d+)","q":"([^"]+)"/g)]
+      .map(match => [match[1], match[2].startsWith('Space clue 2')])), { [`QUESTION#${seen}|USER#u`]: 5 });
+    const result = await mapper.map({ name: 'Space', values: [200, 400], userIds: ['u'], excludedIds: new Set() });
+    expect(result.selected.map(item => item.question.clue)).toEqual(['Space clue 2-1']);
+    expect(result.missing).toEqual([400]);
+  });
+
+  test('caches seed profiles and returns wordplay seeds as entirely missing', async () => {
+    const { mapper, converse } = setup(() => '[]');
+    const result = await mapper.map({ name: 'Rhymes with cat', values: [100, 200], userIds: ['u'], excludedIds: new Set() });
+    expect(result).toMatchObject({ selected: [], missing: [100, 200] });
+    await mapper.map({ name: 'rhymes  WITH cat', values: [100], userIds: ['u'], excludedIds: new Set() });
+    expect(converse).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('generation limits and reports', () => {
+  const conditional = () => Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' });
+
+  test('rejects generation past the per-user or global daily limit', async () => {
+    const send = jest.fn().mockRejectedValueOnce(conditional());
+    const db = { send } as unknown as DynamoDBDocumentClient;
+    await expect(consumeGenerationQuota(db, 't', 'u', { perUser: 3, global: 10 })).rejects.toEqual(new RateLimitError('user'));
+    send.mockReset().mockResolvedValueOnce({}).mockRejectedValueOnce(conditional());
+    await expect(consumeGenerationQuota(db, 't', 'u', { perUser: 3, global: 10 })).rejects.toMatchObject({ scope: 'global' });
+    expect((send.mock.calls[0][0] as UpdateCommand).input.Key).toMatchObject({ PK: 'LIMIT#USER#u' });
+  });
+
+  test('counts one report per user and excludes a question at the threshold', async () => {
+    const send = jest.fn(async (command: unknown) => command instanceof UpdateCommand && command.input.ReturnValues
+      ? { Attributes: { reporters: 3 } } : {});
+    const db = { send } as unknown as DynamoDBDocumentClient;
+    expect(await reportQuestion(db, 't', { questionId: 'q', userId: 'u', reason: 'wrong-answer', threshold: 3 }))
+      .toEqual({ excluded: true, duplicate: false });
+    expect(send.mock.calls.some(([command]) => command instanceof PutCommand && command.input.Item?.PK === 'EXCLUDED')).toBe(true);
+    send.mockImplementationOnce(async () => { throw conditional(); });
+    expect(await reportQuestion(db, 't', { questionId: 'q', userId: 'u', reason: 'other', threshold: 3 }))
+      .toEqual({ excluded: false, duplicate: true });
+  });
+});
+
+describe('index build helpers', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { percentBands, boardTopicFor } = require('../bin/topic-bank-build') as typeof import('../bin/topic-bank-build');
+  test('keeps tied estimates in one band and gives easier questions lower values', () => {
+    const bands = percentBands([95, 95, 80, 80, 55, 55, 35, 35, 15, 5]);
+    expect([95, 80, 55, 35, 15, 5].map(percent => bands.get(percent))).toEqual([1, 2, 3, 4, 5, 5]);
+  });
+  test('uses a tagged topic only when its centroid is among the nearest', () => {
+    const similarities = Float32Array.from([0.9, 0.1, 0.8, 0.7, 0.2]);
+    expect(boardTopicFor([1, 2], similarities)).toBe(2);
+    expect(boardTopicFor([4], similarities)).toBe(-1);
+  });
+});
+
+describe('grounded generation', () => {
+  const text = 'Cluedo is a murder mystery game for three to six players. Monopoly was first published by Parker Brothers in 1935. ' +
+    'Chess is played on a board of 64 squares and has been played for centuries in many countries around the world.';
+  const fetcher = jest.fn(async (url: string) => ({
+    ok: true, status: 200,
+    json: async () => url.includes('list=search')
+      ? { query: { search: [{ pageid: 1 }] } }
+      : { query: { pages: [{ title: 'Board game', fullurl: 'https://en.wikipedia.org/wiki/Board_game', extract: text }] } },
+  }));
+  const draft = (clue: string, answer: string, evidence: string, percentCorrect = 80) => ({ clue, answer, page: 1, evidence, percentCorrect });
+
+  test('keeps only screened, verified drafts and retries after a malformed reply', async () => {
+    const replies = [
+      '[{"clue": "unterminated',
+      JSON.stringify([
+        draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.'),
+        draft('This kind of thing is what you play Cluedo and Monopoly on.', 'Board game', 'Cluedo is a murder mystery game for three to six players.'),
+        draft('As of today, this game was published by Parker Brothers in 1935.', 'Monopoly', 'Monopoly was first published by Parker Brothers in 1935.'),
+        draft('This game is played on a board of 64 squares by two people.', 'Chess', 'Chess is played on a board of 64 squares.'),
+        draft('This game is said to have been invented by aliens long ago.', 'Go', 'Go was invented by aliens.'),
+      ]),
+      '[[0, true], [1, false]]',
+      '[]',
+    ];
+    const model: ModelClient = { converse: jest.fn(async () => replies.shift()!), embed: jest.fn() };
+    const out = await generateGroundedQuestions(model, fetcher, { name: 'Board Games', description: 'Questions about board games.' }, [100, 500]);
+    expect(out.map(question => [question.value, question.answer])).toEqual([[100, 'Cluedo']]);
+    expect(out[0]).toMatchObject({ sourceTitle: 'Board game', sourceUrl: 'https://en.wikipedia.org/wiki/Board_game' });
+    expect(model.converse).toHaveBeenCalledTimes(3);
+  });
+});

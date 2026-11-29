@@ -70,8 +70,8 @@ describe('JeopardyStack', () => {
   });
 
   test('creates application Lambda functions', () => {
-    // 8 app Lambdas + 2 CDK custom resource Lambdas.
-    template.resourceCountIs('AWS::Lambda::Function', 10);
+    // 9 app Lambdas + 2 CDK custom resource Lambdas.
+    template.resourceCountIs('AWS::Lambda::Function', 11);
   });
 
   test('schedules quick deadlines from the durable game stream', () => {
@@ -82,7 +82,8 @@ describe('JeopardyStack', () => {
 
     template.resourceCountIs('AWS::SQS::Queue', 3);
     template.resourceCountIs('AWS::Lambda::EventSourceMapping', 2);
-    template.resourceCountIs('AWS::CloudWatch::Alarm', 2);
+    // Two quick-deadline alarms plus generation error and latency alarms.
+    template.resourceCountIs('AWS::CloudWatch::Alarm', 4);
   });
 
   test('quick public HTTP endpoints are absent unless explicitly enabled', () => {
@@ -173,7 +174,13 @@ describe('JeopardyStack', () => {
     isolated.resourceCountIs('AWS::Route53::RecordSet', 0);
     isolated.resourceCountIs('AWS::CertificateManager::Certificate', 0);
     isolated.resourceCountIs('AWS::CloudFront::Distribution', 0);
-    isolated.resourceCountIs('AWS::S3::Bucket', 0);
+    // Only the private question-index bucket; no public frontend bucket.
+    isolated.resourceCountIs('AWS::S3::Bucket', 1);
+    isolated.hasResourceProperties('AWS::S3::Bucket', {
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true,
+      },
+    });
     isolated.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'POST /quick/rooms' });
     isolated.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       ProtocolType: 'HTTP',

@@ -24,6 +24,8 @@ export interface Question {
     questionId: string;
     revision: string;
     aliases: string[];
+    /** Present when the question was written by the model from a cited Wikipedia passage. */
+    generated?: { sourceTitle: string; sourceUrl: string };
   };
 }
 

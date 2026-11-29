@@ -1,3 +1,4 @@
+import { activeBankConditionCheck } from '../question-bank/topic-bank';
 import { DynamoDBDocumentClient, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { GameEvent } from './events';
 import { PreparedQuickGame } from './quick-generation';
@@ -59,14 +60,7 @@ export async function persistQuickStart(
         },
       },
       {
-        ConditionCheck: {
-          TableName: bankTable, Key: { PK: 'BANK', SK: 'ACTIVE' },
-          ConditionExpression: '#status = :ready AND #version = :version AND contains(clearedSources, :trivia) AND contains(clearedSources, :search) AND contains(clearedSources, :quasar)',
-          ExpressionAttributeNames: { '#status': 'status', '#version': 'version' },
-          ExpressionAttributeValues: {
-            ':ready': 'ready', ':version': bankVersion, ':trivia': 'triviaqa', ':search': 'searchqa', ':quasar': 'quasar-t',
-          },
-        },
+        ConditionCheck: activeBankConditionCheck(bankTable, bankVersion),
       },
       ...events.map(event => ({
         Put: {

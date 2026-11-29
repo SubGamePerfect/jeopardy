@@ -38,7 +38,13 @@ export async function prepareBoard(
       distinct.push(category);
     }
   }
-  const sampled = [...distinct, ...alternatives].slice(0, CATEGORY_PROBE_LIMIT);
+  const groups = new Set<string>();
+  const onePerGroup = distinct.filter(category => {
+    if (!category.group || groups.has(category.group)) return false;
+    groups.add(category.group);
+    return true;
+  });
+  const sampled = (onePerGroup.length >= 5 ? onePerGroup : [...distinct, ...alternatives]).slice(0, CATEGORY_PROBE_LIMIT);
   const candidates: Candidate[] = [];
   for (let offset = 0; offset < sampled.length; offset += CATEGORY_READ_CONCURRENCY) {
     const batch = sampled.slice(offset, offset + CATEGORY_READ_CONCURRENCY);

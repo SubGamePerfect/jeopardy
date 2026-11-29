@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { apiFetch } from "../api";
+import { ApiError, apiFetch } from "../api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,7 +25,13 @@ interface Question {
   value: 100 | 200 | 300 | 400 | 500;
   clue: string;
   answer: string;
-  bankOrigin?: { bankVersion: string; questionId: string; revision: string; aliases: string[] };
+  bankOrigin?: {
+    bankVersion: string;
+    questionId: string;
+    revision: string;
+    aliases: string[];
+    generated?: { sourceTitle: string; sourceUrl: string };
+  };
 }
 
 interface Category {
@@ -89,6 +95,8 @@ export default function SetBuilder() {
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generationMessage, setGenerationMessage] = useState("");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [reportState, setReportState] = useState<"idle" | "sending" | "sent">("idle");
   const catInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -136,32 +144,39 @@ export default function SetBuilder() {
     }
   }
 
-  async function generateCategory(slug?: string) {
+  async function generateCategory(options: { slug?: string; name?: string } = {}) {
+    const { slug, name } = options;
     setGenerating(true);
     setGenerationMessage("");
+    setSuggestions([]);
     try {
       const path = slug
         ? `/sets/${setId}/categories/${encodeURIComponent(slug)}/generate`
         : `/sets/${setId}/generate-category`;
       const result = await apiFetch<{
         category: Category;
-        matchedCategory: string;
-        matchScore?: number;
+        missingValues?: number[];
+        generatedCount?: number;
         repeatedParticipantHistory: boolean;
-      }>(path, { method: "POST" });
+      }>(path, { method: "POST", ...(name ? { body: JSON.stringify({ name }) } : {}) });
       setGameSet((prev) => prev ? {
         ...prev,
         categories: slug
           ? prev.categories.map((cat) => cat.slug === slug ? result.category : cat)
           : [...prev.categories, result.category],
       } : prev);
-      const match = slug ? `Matched question bank category: ${result.matchedCategory}. ` : "";
-      const weak = slug && result.matchScore !== undefined && result.matchScore < 0.5
-        ? "This is a weak match; review the generated clues. " : "";
+      if (name) setNewCatName("");
+      const missing = result.missingValues?.length
+        ? `No good questions were found for ${result.missingValues.map((value) => `$${value}`).join(", ")}; add those yourself. ` : "";
+      const written = result.generatedCount
+        ? `${result.generatedCount} ${result.generatedCount === 1 ? "clue was" : "clues were"} written by AI from Wikipedia; check them before playing. ` : "";
       const repeated = result.repeatedParticipantHistory ? "Some questions were previously used. " : "";
-      setGenerationMessage(`${match}${weak}${repeated}Generated questions are editable.`);
+      setGenerationMessage(`${missing}${written}${repeated}Generated questions are editable.`);
     } catch (error) {
-      setGenerationMessage(error instanceof Error ? error.message : "Could not generate questions.");
+      const offered = error instanceof ApiError && Array.isArray(error.body.suggestions)
+        ? error.body.suggestions.filter((item): item is string => typeof item === "string") : [];
+      setSuggestions(offered);
+      setGenerationMessage(`${error instanceof Error ? error.message : "Could not generate questions."}${offered.length ? " Try one of these instead:" : ""}`);
     } finally {
       setGenerating(false);
     }
@@ -191,6 +206,7 @@ export default function SetBuilder() {
     const cat = gameSet?.categories.find((c) => c.slug === catSlug);
     const existing = cat?.questions.find((q) => q.value === value);
     setSaveError("");
+    setReportState("idle");
     setQForm({ clue: existing?.clue ?? "", answer: existing?.answer ?? "" });
     setEditingQ({ catSlug, value });
   }
@@ -236,6 +252,21 @@ export default function SetBuilder() {
   const editingCatName = editingQ
     ? gameSet?.categories.find((c) => c.slug === editingQ.catSlug)?.name
     : null;
+  const editingOrigin = editingQ
+    ? gameSet?.categories.find((c) => c.slug === editingQ.catSlug)?.questions
+      .find((q) => q.value === editingQ.value)?.bankOrigin
+    : undefined;
+
+  async function reportQuestion(questionId: string) {
+    setReportState("sending");
+    try {
+      await apiFetch("/questions/report", { method: "POST", body: JSON.stringify({ questionId, reason: "wrong-answer" }) });
+      setReportState("sent");
+    } catch (error) {
+      setReportState("idle");
+      setSaveError(error instanceof Error ? error.message : "Could not send the report.");
+    }
+  }
 
   const totalQuestions =
     gameSet?.categories.reduce((sum, c) => sum + c.questions.length, 0) ?? 0;
@@ -331,10 +362,31 @@ export default function SetBuilder() {
       )}
 
       {/* Board */}
+      {generating && (
+        <p role="status" className="mb-4 text-sm text-on-surface-variant flex items-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin" /> Finding questions that fit… this can take up to 20 seconds.
+        </p>
+      )}
       {generationMessage && (
         <p role="status" className="mb-4 text-sm text-on-surface-variant">
           {generationMessage}
         </p>
+      )}
+      {suggestions.length > 0 && !generating && (
+        <div className="mb-4 flex flex-wrap gap-2">
+          {suggestions.map((suggestion) => (
+            <Button
+              key={suggestion}
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={saving || !!editingQ || gameSet.categories.some((cat) => cat.name.toLowerCase() === suggestion.toLowerCase())}
+              onClick={() => void generateCategory({ name: suggestion })}
+            >
+              {suggestion}
+            </Button>
+          ))}
+        </div>
       )}
       {gameSet.categories.length > 0 ? (
         <div className="overflow-x-auto mb-6 rounded-xl border border-outline-variant/20 shadow-[0_8px_40px_rgba(0,0,0,0.5)]">
@@ -370,7 +422,7 @@ export default function SetBuilder() {
                         const question = cat.questions.find((item) => item.value === value);
                         return !question || (!question.clue.trim() && !question.answer.trim());
                       })}
-                      onClick={() => void generateCategory(cat.slug)}
+                      onClick={() => void generateCategory({ slug: cat.slug })}
                       className="mt-2 text-xs text-secondary hover:text-white disabled:opacity-40"
                     >
                       Fill empty clues
@@ -459,9 +511,12 @@ export default function SetBuilder() {
           variant="outline"
           className="mt-3"
           disabled={generating || saving || !!editingQ}
-          onClick={() => void generateCategory()}
+          onClick={() => void generateCategory(newCatName.trim() ? { name: newCatName.trim() } : {})}
+          title={newCatName.trim() ? "Create this category with five generated questions" : "Pick a random category with five questions"}
         >
-          {generating ? "Generating…" : "Generate a category"}
+          {generating
+            ? <><Loader2 className="w-4 h-4 animate-spin" /> Generating…</>
+            : newCatName.trim() ? `Generate “${newCatName.trim()}”` : "Surprise me with a category"}
         </Button>
         {gameSet.categories.length === 0 && <Button
           type="button"
@@ -532,6 +587,31 @@ export default function SetBuilder() {
                 placeholder="What is Florida?"
               />
             </div>
+            {editingOrigin && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+                {editingOrigin.generated ? (
+                  <span>
+                    AI-written from Wikipedia:{" "}
+                    <a href={editingOrigin.generated.sourceUrl} target="_blank" rel="noreferrer" className="underline hover:text-white">
+                      {editingOrigin.generated.sourceTitle}
+                    </a>
+                    . Check it before playing.
+                  </span>
+                ) : (
+                  <>
+                    <span>From the question bank (AI-reviewed).</span>
+                    <button
+                      type="button"
+                      disabled={reportState !== "idle"}
+                      onClick={() => void reportQuestion(editingOrigin.questionId)}
+                      className="underline hover:text-white disabled:no-underline disabled:opacity-60"
+                    >
+                      {reportState === "sent" ? "Reported — thanks" : reportState === "sending" ? "Reporting…" : "Report a problem"}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
             {saveError && <p role="alert" className="text-sm text-red-400">{saveError}</p>}
             <DialogFooter>
               <Button

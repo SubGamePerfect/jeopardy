@@ -49,6 +49,10 @@ export class JeopardyStack extends cdk.Stack {
     }
     const quickGameContext = this.node.tryGetContext('enableQuickGame');
     const quickGameEnabled = quickGameContext === true || quickGameContext === 'true';
+    const groundedContext = this.node.tryGetContext('groundedGeneration');
+    const groundedGeneration = !(groundedContext === false || groundedContext === 'false');
+    const textModelId = 'us.amazon.nova-2-lite-v1:0';
+    const embeddingModelId = 'amazon.titan-embed-text-v2:0';
 
     // ── Hosted Zone lookup ──────────────────────────────────────────────────
     const hostedZone = isolatedTest ? undefined : route53.HostedZone.fromLookup(this, 'HostedZone', {
@@ -110,6 +114,16 @@ export class JeopardyStack extends cdk.Stack {
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
+    // ── S3 — Question topic index (built offline by bin/topic-bank-build.ts) ──
+    const indexBucket = new s3.Bucket(this, 'QuestionIndexBucket', {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: true,
+      removalPolicy: isolatedTest ? cdk.RemovalPolicy.DESTROY : cdk.RemovalPolicy.RETAIN,
+      autoDeleteObjects: isolatedTest,
+    });
+
     // ── DynamoDB — Games table ──────────────────────────────────────────────
     const gamesTable = new dynamodb.TableV2(this, 'GamesTable', {
       ...(isolatedTest ? {} : { tableName: 'JeopardyGames' }),
@@ -159,13 +173,48 @@ export class JeopardyStack extends cdk.Stack {
       environment: {
         ...commonLambdaProps.environment,
         QUESTION_BANK_TABLE: questionBankTable.tableName,
+        INDEX_BUCKET: indexBucket.bucketName,
+        TEXT_MODEL_ID: textModelId,
+        EMBEDDING_MODEL_ID: embeddingModelId,
+        GROUNDED_GENERATION: groundedGeneration ? 'on' : 'off',
+        GENERATION_USER_DAILY_LIMIT: '30',
+        GENERATION_GLOBAL_DAILY_LIMIT: '3000',
       },
       entry: path.join(__dirname, '../lambda/sets/generate.ts'),
       handler: 'handler',
-      timeout: cdk.Duration.seconds(25),
+      // The index is held in memory; 1769 MB is one full vCPU for vector search.
+      memorySize: 1769,
+      timeout: cdk.Duration.seconds(29),
     });
     setsTable.grantReadWriteData(generateSetHandler);
     questionBankTable.grantReadWriteData(generateSetHandler);
+    indexBucket.grantRead(generateSetHandler, 'topic-index/*');
+    generateSetHandler.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['bedrock:InvokeModel'],
+      resources: [
+        `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${textModelId}`,
+        `arn:aws:bedrock:*::foundation-model/${textModelId.replace(/^us\./, '')}`,
+        `arn:aws:bedrock:${this.region}::foundation-model/${embeddingModelId}`,
+      ],
+    }));
+    for (const [id, metric, threshold] of [
+      ['GenerateErrorsAlarm', generateSetHandler.metricErrors({ period: cdk.Duration.minutes(5) }), 5],
+      ['GenerateSlowAlarm', generateSetHandler.metricDuration({ period: cdk.Duration.minutes(5), statistic: 'p90' }), 25_000],
+    ] as const) {
+      new cloudwatch.Alarm(this, id, {
+        metric, threshold, evaluationPeriods: 1,
+        comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      });
+    }
+
+    const reportQuestionHandler = new lambdaNodejs.NodejsFunction(this, 'ReportQuestionHandler', {
+      ...commonLambdaProps,
+      environment: { ...commonLambdaProps.environment, QUESTION_BANK_TABLE: questionBankTable.tableName },
+      entry: path.join(__dirname, '../lambda/sets/report.ts'),
+      handler: 'handler',
+    });
+    questionBankTable.grantReadWriteData(reportQuestionHandler);
 
     // ── Lambda — Host Game ──────────────────────────────────────────────────
     const hostGameHandler = new lambdaNodejs.NodejsFunction(this, 'HostGameHandler', {
@@ -203,7 +252,9 @@ export class JeopardyStack extends cdk.Stack {
     const wsMsgHandler = new lambdaNodejs.NodejsFunction(this, 'WsMsgHandler', {
       ...commonLambdaProps,
       environment: { ...commonLambdaProps.environment, QUICK_GAME_ENABLED: String(quickGameEnabled),
-        QUESTION_BANK_TABLE: questionBankTable.tableName },
+        QUESTION_BANK_TABLE: questionBankTable.tableName, INDEX_BUCKET: indexBucket.bucketName },
+      // Quick games load the in-memory topic index to build boards.
+      ...(quickGameEnabled ? { memorySize: 1769 } : {}),
       entry: path.join(__dirname, '../lambda/websocket/message.ts'),
       handler: 'handler',
       ...(isolatedTest ? {} : { functionName: 'JeopardyWsMessage' }),
@@ -214,6 +265,7 @@ export class JeopardyStack extends cdk.Stack {
       questionBankTable.grantReadWriteData(wsConnectHandler);
       questionBankTable.grantReadWriteData(wsDisconnectHandler);
       questionBankTable.grantReadWriteData(wsMsgHandler);
+      indexBucket.grantRead(wsMsgHandler, 'topic-index/*');
     }
 
     const deadlineFailures = new sqs.Queue(this, 'QuickDeadlineFailures', {
@@ -323,6 +375,11 @@ export class JeopardyStack extends cdk.Stack {
         path, methods: [HttpMethod.POST], integration: generateSetIntegration, authorizer: cognitoAuthorizer,
       });
     }
+
+    httpApi.addRoutes({
+      path: '/questions/report', methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration('ReportQuestionIntegration', reportQuestionHandler), authorizer: cognitoAuthorizer,
+    });
 
     httpApi.addRoutes({
       path: '/sets/{setId}/host',
@@ -466,6 +523,10 @@ export class JeopardyStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'UserPoolClientId', {
       value: userPoolClient.userPoolClientId,
       description: 'Cognito App Client ID',
+    });
+    new cdk.CfnOutput(this, 'QuestionIndexBucketName', {
+      value: indexBucket.bucketName,
+      description: 'S3 bucket for topic-index question bank versions',
     });
     if (isolatedTest) {
       new cdk.CfnOutput(this, 'QuestionBankTableName', { value: questionBankTable.tableName });

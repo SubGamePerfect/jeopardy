@@ -1,8 +1,9 @@
-import { randomBytes, randomInt } from 'crypto';
-import { BatchGetCommand, DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { randomBytes } from 'crypto';
+import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { BankCategory } from './generate';
 import { Candidate, QuestionValue } from './selection';
 import { questionFingerprint, questionRevision, QuestionRecord } from './records';
+import { readUsageHistory } from './usage-history';
 
 export class BankUnavailableError extends Error {
   constructor(message = 'The question bank is not available yet.') {
@@ -98,40 +99,8 @@ export class QuestionBank {
         candidates.push({ question: row.question, categoryId: category.id, value });
       }
     }
-    const participants = [...new Set(typeof userIds === 'string' ? [userIds] : userIds)];
-    if (participants.some(id => !id.trim())) throw new Error('Invalid participant identity');
-    const uniqueIds = [...new Set(candidates.map(candidate => candidate.question.id))];
-    const allKeys = uniqueIds.flatMap(id => [
-      { PK: `QUESTION#${id}`, SK: 'GLOBAL' },
-      ...participants.map(userId => ({ PK: `QUESTION#${id}`, SK: `USER#${userId}` })),
-    ]);
-    const history = new Map<string, { global?: number; user?: number }>();
-    for (let offset = 0; offset < allKeys.length; offset += 100) {
-      let keys = allKeys.slice(offset, offset + 100);
-      for (let attempts = 0; keys.length; attempts++) {
-        if (attempts === 5) throw new Error('Could not read question usage history');
-        const result = await this.db.send(new BatchGetCommand({
-          RequestItems: { [this.table]: { Keys: keys, ConsistentRead: true } },
-        }));
-        for (const row of result.Responses?.[this.table] ?? []) {
-          if (typeof row.PK !== 'string' || typeof row.SK !== 'string' || typeof row.lastUsedAt !== 'number') {
-            throw new Error('Invalid question usage history');
-          }
-          if (row.ttl !== undefined) {
-            if (!Number.isSafeInteger(row.ttl) || row.ttl < 0) throw new Error('Invalid question usage expiry');
-            if (row.ttl <= Math.floor(Date.now() / 1000)) continue;
-          }
-          const entry = history.get(row.PK.slice('QUESTION#'.length)) ?? {};
-          if (row.SK === 'GLOBAL') entry.global = row.lastUsedAt;
-          else if (participants.some(id => row.SK === `USER#${id}`)) {
-            entry.user = Math.max(entry.user ?? Number.NEGATIVE_INFINITY, row.lastUsedAt);
-          }
-          history.set(row.PK.slice('QUESTION#'.length), entry);
-        }
-        keys = (result.UnprocessedKeys?.[this.table]?.Keys ?? []) as typeof keys;
-        if (keys.length && attempts < 4) await this.sleep(randomInt(25 * 2 ** attempts + 1));
-      }
-    }
+    const participants = typeof userIds === 'string' ? [userIds] : userIds;
+    const history = await readUsageHistory(this.db, this.table, candidates.map(candidate => candidate.question.id), participants, this.sleep);
     for (const candidate of candidates) {
       const usage = history.get(candidate.question.id);
       if (usage) {

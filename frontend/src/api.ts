@@ -14,6 +14,18 @@ async function authHeaders(): Promise<HeadersInit> {
   };
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: Record<string, unknown>;
+
+  constructor(message: string, status: number, body: Record<string, unknown>) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -22,7 +34,7 @@ export async function apiFetch<T>(
   const res = await fetch(`${API_URL}${path}`, { ...options, headers: { ...headers, ...options.headers } });
   if (!res.ok) {
     const body = await res.json().catch(() => ({})) as { message?: string };
-    throw new Error(body.message ?? `HTTP ${res.status}`);
+    throw new ApiError(body.message ?? `HTTP ${res.status}`, res.status, body);
   }
   return res.json() as Promise<T>;
 }
