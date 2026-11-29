@@ -135,8 +135,8 @@ export function submitQuickAnswer(
   return { game: resolve({ ...game, players }, playerId, random), correct };
 }
 
-export function expireQuickQuestion(game: QuickGame, random: ChooseRandom = randomInt): QuickGame {
-  if (game.phase === 'answering' && game.buzzedPlayerId) return rejectAnswer(game, game.buzzedPlayerId, random, true);
+export function expireQuickQuestion(game: QuickGame, random: ChooseRandom = randomInt, penalty = true): QuickGame {
+  if (game.phase === 'answering' && game.buzzedPlayerId) return rejectAnswer(game, game.buzzedPlayerId, random, penalty);
   if (game.phase === 'buzzing') return resolve(game, null, random);
   throw new Error('No question timer is active');
 }

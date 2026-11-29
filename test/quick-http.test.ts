@@ -11,7 +11,7 @@ jest.mock('../lambda/game/quick-lobby', () => {
   return { ...actual, joinQuickLobby: join };
 });
 import { handler } from '../lambda/game/quick-http';
-import { QuickLobbyError } from '../lambda/game/quick-lobby';
+import { NOT_QUICK_ROOM, QuickLobbyError } from '../lambda/game/quick-lobby';
 
 const capability = newRoomCapability();
 function event(routeKey: string, body: unknown): APIGatewayProxyEventV2 {
@@ -66,5 +66,21 @@ describe('quick room HTTP boundary', () => {
       .mockRejectedValueOnce(new Error('database unavailable'));
     expect(await handler(request)).toMatchObject({ statusCode: 409 });
     await expect(handler(request)).rejects.toThrow('database unavailable');
+  });
+
+  test('validates and forwards quick game settings, and marks hosted rooms as not quick', async () => {
+    const settings = { buzzSeconds: 20, answerSeconds: 25, stealSeconds: 10, wrongAnswerPenalty: false };
+    expect(await handler(event('POST /quick/rooms', { displayCapability: capability, settings })))
+      .toMatchObject({ statusCode: 201 });
+    expect(reserve.mock.calls[0][5]).toEqual(settings);
+    expect(await handler(event('POST /quick/rooms', { displayCapability: capability, settings: { ...settings, stealSeconds: 61 } })))
+      .toMatchObject({ statusCode: 400 });
+    expect(await handler(event('POST /quick/rooms', { displayCapability: capability, settings: { ...settings, extra: 1 } })))
+      .toMatchObject({ statusCode: 400 });
+    expect(reserve).toHaveBeenCalledTimes(1);
+    join.mockRejectedValueOnce(new QuickLobbyError(NOT_QUICK_ROOM));
+    expect(await handler(event('POST /quick/rooms/{roomCode}/players', {
+      playerCapability: capability, browserIdentity: newRoomCapability(), name: 'Ada',
+    }))).toMatchObject({ statusCode: 404, body: JSON.stringify({ message: NOT_QUICK_ROOM }) });
   });
 });

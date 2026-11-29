@@ -5,6 +5,8 @@ import { capabilityDigest } from './room-capability';
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const ROOM_CODE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 const MAX_PLAYERS = 10;
+/** Lets the shared Join Game screen fall back to the hosted-game flow. */
+export const NOT_QUICK_ROOM = 'Room is not a quick game';
 
 export interface LobbyPlayer {
   id: string;
@@ -41,7 +43,8 @@ export async function joinQuickLobby(
   const loadRoom = async () => {
     const result = await ddb.send(new GetCommand({ TableName: tableName, Key: roomKey, ConsistentRead: true }));
     const room = result.Item;
-    if (!room || room.mode !== 'quick' || !['lobby', 'active'].includes(room.status) ||
+    if (!room || room.mode !== 'quick') throw new QuickLobbyError(NOT_QUICK_ROOM);
+    if (!['lobby', 'active'].includes(room.status) ||
         !Number.isSafeInteger(room.ttl) || room.ttl <= seconds) {
       throw new QuickLobbyError('Quick lobby is unavailable');
     }
