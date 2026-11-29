@@ -486,7 +486,17 @@ export class JeopardyStack extends cdk.Stack {
 
       // ── Frontend deployment (builds frontend/dist into S3 + invalidates CF) ─
       new s3deploy.BucketDeployment(this, 'FrontendDeployment', {
-        sources: [s3deploy.Source.asset(path.join(__dirname, '../frontend/dist'))],
+        sources: [
+          s3deploy.Source.asset(path.join(__dirname, '../frontend/dist')),
+          // Read by the frontend at startup, so builds don't depend on a local .env file.
+          s3deploy.Source.jsonData('config.json', {
+            userPoolId: userPool.userPoolId,
+            userPoolClientId: userPoolClient.userPoolClientId,
+            apiUrl: httpApi.apiEndpoint,
+            wsUrl: wsStage.url,
+            quickGameEnabled: quickGameEnabled,
+          }),
+        ],
         destinationBucket: frontendBucket,
         distribution,
         distributionPaths: ['/*'],

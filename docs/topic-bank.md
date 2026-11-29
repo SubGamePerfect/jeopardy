@@ -125,10 +125,6 @@ aws cloudformation describe-stack-resources --stack-name JeopardyStack \
   --query "StackResources[?starts_with(LogicalResourceId,'QuestionBankTable')].PhysicalResourceId" --output text
 ```
 
-`npm run deploy` bakes `frontend/.env.local` (gitignored) into the site bundle.
-When deploying from a fresh clone or a git worktree, copy that file first;
-otherwise sign-in fails with "Auth UserPool not configured".
-
 ### Rollback
 
 - `topic-bank-build.ts rollback --table …` restores the previous pointer.
