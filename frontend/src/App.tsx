@@ -4,6 +4,7 @@ import {
   Navigate,
   useNavigate,
   useLocation,
+  useParams,
 } from "react-router-dom";
 import { useAuthenticator, Authenticator } from "@aws-amplify/ui-react";
 import { useEffect } from "react";
@@ -53,12 +54,19 @@ function LoginPage() {
   );
 }
 
+// Short QR-code join link: /J/CODE (route matching is case-insensitive).
+function JoinRedirect() {
+  const { code = "" } = useParams();
+  return <Navigate to={`/play?room=${encodeURIComponent(code.toUpperCase())}`} replace />;
+}
+
 export default function App() {
   return (
     <Layout>
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/j/:code" element={<JoinRedirect />} />
         <Route
           path="/sets"
           element={
