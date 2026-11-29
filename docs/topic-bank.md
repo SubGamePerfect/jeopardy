@@ -117,6 +117,18 @@ npx ts-node bin/seed-benchmark.ts --bucket <QuestionIndexBucketName> --table <Qu
 Warm Lambdas re-read the active pointer every 30 seconds, so activation and
 rollback take effect without a deploy.
 
+On `JeopardyStack` only `QuestionIndexBucketName` is a stack output. Look up the
+table from its logical id:
+
+```bash
+aws cloudformation describe-stack-resources --stack-name JeopardyStack \
+  --query "StackResources[?starts_with(LogicalResourceId,'QuestionBankTable')].PhysicalResourceId" --output text
+```
+
+`npm run deploy` bakes `frontend/.env.local` (gitignored) into the site bundle.
+When deploying from a fresh clone or a git worktree, copy that file first;
+otherwise sign-in fails with "Auth UserPool not configured".
+
 ### Rollback
 
 - `topic-bank-build.ts rollback --table …` restores the previous pointer.
