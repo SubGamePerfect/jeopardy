@@ -320,9 +320,12 @@ instantaneous transition. The isolated synthetic timeout test above exercises
 one deployed deadline, not production-scale reliability. Operational monitoring, alarm notifications and
 failure recovery must be established before release.
 
-The CDK context flag `enableQuickGame` and frontend environment flag
-`VITE_QUICK_GAME_ENABLED` are separate and default to off. The CDK flag accepts
-the boolean value or the CLI context string `true`. With both enabled,
+The CDK context flag `enableQuickGame` defaults to off in the construct and is
+set to `true` in `cdk.json`, so production deploys enable quick games; pass
+`-c enableQuickGame=false` to disable them. The deployed frontend reads the flag
+from the stack-generated `config.json`; `VITE_QUICK_GAME_ENABLED` only applies to
+local development. The CDK flag accepts the boolean value or the CLI context
+string `true`. With quick games enabled,
 anonymous HTTP routes create rooms and register players, and WebSocket connections
 use capabilities to synchronize a public lobby or game state. Browsers currently
 poll for synchronization every 1.5 seconds; production connection load, message
