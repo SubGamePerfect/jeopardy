@@ -13,7 +13,7 @@ export function joinQrUrl(roomCode: string) {
 // Pinned to the top-left corner of the room-code card; the parent must be `relative`.
 export function JoinQR({ roomCode }: { roomCode: string }) {
   return (
-    <div className="absolute -top-24 -left-32 z-20 -rotate-12">
+    <div className="absolute -top-24 -left-36 z-20 -rotate-12">
       <div className="absolute -inset-1 bg-linear-to-r from-secondary via-gold to-tertiary rounded-2xl blur opacity-30" />
       <div className="relative bg-[#22103a] border border-outline-variant/20 rounded-2xl p-3 flex flex-col items-center gap-2 neon-border-glow">
         {/* Dark modules on a light tile keep the code scannable in theme colors. */}
