@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { TimerBar, VALUES, WinnerRevealTV } from "@/components/TVParts";
 import { QuickTV } from "@/components/quick/QuickTV";
 import { storedDisplayCredentials } from "@/lib/quickGame";
+import { JoinQR } from "@/components/JoinQR";
+import TVJoin from "./TVJoin";
 import { Trophy, Loader2, WifiOff } from "lucide-react";
 
 function HostedTV() {
@@ -221,6 +223,7 @@ function HostedTV() {
               </div>
             </div>
           </div>
+          {roomCode && <JoinQR roomCode={roomCode} />}
           <p className="text-on-surface-variant text-lg font-display font-bold uppercase tracking-widest">
             {state.players.length} player{state.players.length !== 1 ? "s" : ""}{" "}
             joined
@@ -462,6 +465,7 @@ export default function TV() {
   const roomCode = searchParams.get("room")?.toUpperCase() ?? null;
   // Quick rooms are displayed by the tab that created them during setup.
   const quick = useMemo(() => (roomCode ? storedDisplayCredentials(roomCode) : null), [roomCode]);
+  if (!roomCode) return <TVJoin />;
   if (quick) return <QuickTV credentials={quick} />;
   return <HostedTV />;
 }

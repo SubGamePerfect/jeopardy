@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useGameSocket } from "../hooks/useGameSocket";
 import { useCountdown } from "../hooks/useCountdown";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { QuickPlayer } from "@/components/quick/QuickPlayer";
 import type { QuickCredentials } from "../hooks/useQuickGame";
 import { joinQuickRoom, ROOM_CODE } from "@/lib/quickGame";
 import { QUICK_GAME_ENABLED } from "../amplify-config";
+import type { AutoJoinState } from "./TVJoin";
 import { Trophy, ChevronRight, Loader2, WifiOff, Clock } from "lucide-react";
 
 type PlayerPhase =
@@ -36,11 +37,26 @@ export default function Play() {
   const { secondsLeft: buzzSecondsLeft } = useCountdown(state.buzzDeadline);
   const { secondsLeft: stealSecondsLeft } = useCountdown(state.stealDeadline);
 
-  async function joinRoom(e: React.FormEvent) {
+  function joinRoom(e: React.FormEvent) {
     e.preventDefault();
     if (!roomCode.trim() || !playerName.trim() || joining) return;
-    const code = roomCode.trim().toUpperCase();
-    const name = playerName.trim();
+    void join(roomCode.trim().toUpperCase(), playerName.trim());
+  }
+
+  // The /tv join screen hands off the room code and name for an immediate join.
+  const location = useLocation();
+  const autoJoined = useRef(false);
+  useEffect(() => {
+    const name = (location.state as AutoJoinState | null)?.autoJoinName?.trim();
+    const code = searchParams.get("room")?.trim().toUpperCase();
+    if (autoJoined.current || !name || !code) return;
+    autoJoined.current = true;
+    setPlayerName(name);
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    void join(code, name);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function join(code: string, name: string) {
     setJoinError(null);
     // Quick and hosted games share one room-code space; try the quick room first.
     if (QUICK_GAME_ENABLED && ROOM_CODE.test(code)) {

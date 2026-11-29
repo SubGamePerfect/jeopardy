@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, Play, Sparkles, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { JoinQR } from "@/components/JoinQR";
 import { TimerBar, WinnerRevealTV } from "@/components/TVParts";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useQuickGame } from "@/hooks/useQuickGame";
@@ -105,9 +106,7 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
               </div>
             </div>
           </div>
-          <p className="text-on-surface-variant text-lg text-center">
-            Join at <span className="text-secondary font-bold">{window.location.host}</span> → Join Game
-          </p>
+          <JoinQR roomCode={roomCode} />
           <div className="flex flex-wrap justify-center gap-3 max-w-3xl">
             {lobby?.players.map((player) => (
               <span
