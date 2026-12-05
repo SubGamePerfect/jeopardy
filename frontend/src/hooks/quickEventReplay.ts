@@ -20,12 +20,8 @@ export function applyQuickEventPage(
   if (pending.length && pending[0].sequence !== previous.cursor + 1) {
     throw new Error("Game updates are incomplete; retrying sync.");
   }
-  let notice = previous.notice;
-  for (const item of pending) {
-    if (item.type === "answer_incorrect") notice = `${item.playerName} answered incorrectly.`;
-    else if (item.type === "answer_correct") notice = `${item.playerName} got it!`;
-    else if (item.type === "clue_presented") notice = null;
-  }
+  // Answer results are shown by the full-screen result moment, so only session notices live here.
+  const notice = pending.some(item => item.type === "clue_presented") ? null : previous.notice;
   return {
     cursor: pending.length ? pending[pending.length - 1].sequence : previous.cursor,
     latestSequence: Math.max(previous.latestSequence, page.latestSequence),

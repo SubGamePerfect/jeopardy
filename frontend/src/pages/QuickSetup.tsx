@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Monitor, Sparkles, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameSettingsCard } from "@/components/GameSettingsCard";
+import { DifficultyToggle, type Difficulty } from "@/components/DifficultyToggle";
 import { createQuickRoom, quickSettingsFromConfig } from "@/lib/quickGame";
 import { DEFAULT_GAME_CONFIG } from "../types";
 import type { GameConfig } from "../types";
@@ -14,6 +15,7 @@ export default function QuickSetup() {
   const [savedSet, setSavedSet] = useState<{ setId: string; title: string } | null>(null);
   const [loading, setLoading] = useState(!!setId);
   const [config, setConfig] = useState<GameConfig>(DEFAULT_GAME_CONFIG);
+  const [difficulty, setDifficulty] = useState<Difficulty>("party");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,7 +39,8 @@ export default function QuickSetup() {
     setBusy(true);
     setError(null);
     try {
-      const { roomCode } = await createQuickRoom(quickSettingsFromConfig(config), savedSet ?? undefined);
+      const settings = quickSettingsFromConfig(config);
+      const { roomCode } = await createQuickRoom(setId ? settings : { ...settings, difficulty }, savedSet ?? undefined);
       navigate(`/tv?room=${roomCode}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create the game.");
@@ -62,6 +65,12 @@ export default function QuickSetup() {
           </p>
         </div>
       </div>
+
+      {!setId && (
+        <div className="rounded-2xl border border-white/10 bg-surface p-6">
+          <DifficultyToggle value={difficulty} onChange={setDifficulty} disabled={busy} />
+        </div>
+      )}
 
       {loading ? <Loader2 className="w-6 h-6 animate-spin mx-auto" /> :
         <GameSettingsCard config={config} onChange={setConfig} allowDisableTimers={false} />}

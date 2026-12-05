@@ -4,6 +4,31 @@ import { QuestionRecord } from './records';
 export type QuestionValue = 100 | 200 | 300 | 400 | 500;
 export const QUESTION_VALUES: readonly QuestionValue[] = [100, 200, 300, 400, 500];
 
+/** Party (default) plays easier than classic Jeopardy for casual groups. */
+export type Difficulty = 'party' | 'classic';
+export const DIFFICULTIES: readonly Difficulty[] = ['party', 'classic'];
+
+/** Bank difficulty band to draw from for a board value: party uses the next easier band. */
+export function bandFor(value: QuestionValue, difficulty: Difficulty = 'party'): QuestionValue {
+  return difficulty === 'party' ? Math.max(100, value - 100) as QuestionValue : value;
+}
+
+/** Board value a bank band plays at; the inverse of `bandFor`. */
+export function valueForBand(band: QuestionValue, difficulty: Difficulty = 'party'): QuestionValue {
+  return difficulty === 'party' ? Math.min(500, band + 100) as QuestionValue : band;
+}
+
+/**
+ * Ranking adjustment (lower ranks first) from a question's era and audience labels. Party favours post-2000
+ * and pop-culture knowledge and pushes specialist questions to the back; classic ignores the labels.
+ */
+export function partyPenalty(question: { era?: number; audience?: string }, difficulty: Difficulty = 'party'): number {
+  if (difficulty !== 'party') return 0;
+  return (question.audience === 'specialist' ? 1 : 0) -
+    (question.era !== undefined && question.era >= 2000 ? 0.5 : 0) -
+    (question.audience === 'pop-culture' ? 0.25 : 0);
+}
+
 export interface Candidate {
   question: QuestionRecord;
   categoryId: string;

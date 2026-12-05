@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import { cn } from "@/lib/utils";
+import { rankStandings } from "@/lib/standings";
 import { WinnerRevealPlayer } from "@/components/WinnerRevealPlayer";
 import { QuickPlayer } from "@/components/quick/QuickPlayer";
 import type { QuickCredentials } from "../hooks/useQuickGame";
@@ -461,8 +462,8 @@ export default function Play() {
         ) : (
           <div className="flex flex-col items-center py-12 animate-[slide-up_0.4s_ease-out] text-center">
             <div className="relative mb-4">
-              <div className="absolute inset-0 rounded-full bg-gold/20 blur-2xl animate-[pulse-gold_2s_ease-in-out_infinite] scale-150" />
-              <Trophy className="relative w-16 h-16 text-gold [filter:drop-shadow(0_0_16px_rgba(255,254,172,0.8))] animate-[pulse-gold_2s_ease-in-out_infinite]" />
+              <div className="absolute inset-0 rounded-full bg-gold/20 blur-2xl scale-150" />
+              <Trophy className="relative w-16 h-16 text-gold animate-[trophy-glow_2s_ease-in-out_infinite]" />
             </div>
             <h2 className="font-display text-4xl font-black italic uppercase tracking-tight text-gold mb-2">
               Game Over!
@@ -471,36 +472,34 @@ export default function Play() {
               Final Scores
             </p>
             <div className="flex gap-3 flex-wrap justify-center mb-10">
-              {Object.entries(state.finalScores ?? {})
-                .sort(([, a], [, b]) => b - a)
-                .map(([connId, score], i) => {
-                  const p = state.players.find((pl) => pl.connId === connId);
+              {rankStandings(state.finalScores ?? {}, state.players).standings
+                .map((standing) => {
                   return (
                     <div
-                      key={connId}
+                      key={standing.id}
                       className={cn(
                         "flex flex-col items-center p-5 rounded-2xl border min-w-[110px] backdrop-blur-md",
-                        p?.playerName === myName ? "ring-2 ring-gold/30" : "",
-                        i === 0
+                        standing.name === myName ? "ring-2 ring-gold/30" : "",
+                        standing.winner
                           ? "border-gold/40 bg-[#291543] shadow-[0_0_30px_rgba(255,254,172,0.15)]"
                           : "border-outline-variant/20 bg-[#22103a]",
                       )}
                     >
                       <span className="text-3xl mb-1">
-                        {i === 0 ? "🏆" : `#${i + 1}`}
+                        {standing.winner ? "🏆" : `#${standing.rank}`}
                       </span>
                       <span className="font-display font-bold text-on-surface">
-                        {p?.playerName ?? connId}
+                        {standing.name}
                       </span>
                       <span
                         className={cn(
                           "font-display text-2xl font-black mt-1",
-                          i === 0
+                          standing.winner
                             ? "text-gold drop-shadow-glow"
                             : "text-on-surface-variant",
                         )}
                       >
-                        ${score}
+                        ${standing.score}
                       </span>
                     </div>
                   );

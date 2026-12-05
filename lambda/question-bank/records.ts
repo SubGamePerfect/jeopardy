@@ -7,7 +7,8 @@ export class SourceRecordError extends Error {
   }
 }
 
-export type Dataset = 'triviaqa' | 'searchqa' | 'quasar-t';
+export type Dataset = 'triviaqa' | 'searchqa' | 'quasar-t' | 'opentdb';
+export const DATASETS: readonly Dataset[] = ['triviaqa', 'searchqa', 'quasar-t', 'opentdb'];
 
 export interface SourceReference {
   dataset: Dataset;
@@ -81,7 +82,7 @@ export function questionRevision(clue: string, answer: string, aliases: readonly
 
 export function createQuestionRecord(input: SourceQuestion): QuestionRecord {
   const { dataset } = input.source;
-  if (dataset !== 'triviaqa' && dataset !== 'searchqa' && dataset !== 'quasar-t') {
+  if (!DATASETS.includes(dataset)) {
     throw new SourceRecordError('Unsupported dataset');
   }
   const source: SourceReference = {

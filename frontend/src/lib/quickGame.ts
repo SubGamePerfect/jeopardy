@@ -13,6 +13,8 @@ export interface QuickSettings {
   answerSeconds: number;
   stealSeconds: number;
   wrongAnswerPenalty: boolean;
+  /** Generated boards only. */
+  difficulty?: "party" | "classic";
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -73,7 +75,8 @@ export function storedDisplayCredentials(roomCode: string): QuickCredentials | n
     if (item.role !== "display" || item.roomCode !== roomCode ||
         typeof item.capability !== "string" || !TOKEN.test(item.capability)) return null;
     return { role: "display", roomCode, capability: item.capability,
-      ...(typeof item.boardTitle === "string" ? { boardTitle: item.boardTitle } : {}) };
+      ...(typeof item.boardTitle === "string" ? { boardTitle: item.boardTitle } : {}),
+      ...(typeof item.setId === "string" ? { setId: item.setId } : {}) };
   } catch {
     return null;
   }
@@ -91,7 +94,7 @@ export async function createQuickRoom(
   if (!data || typeof data !== "object" || !("roomCode" in data) ||
       typeof data.roomCode !== "string" || !ROOM_CODE.test(data.roomCode)) throw new Error("Invalid room response.");
   const credentials = { role: "display" as const, roomCode: data.roomCode, capability,
-    ...(savedSet ? { boardTitle: savedSet.title } : {}) };
+    ...(savedSet ? { boardTitle: savedSet.title, setId: savedSet.setId } : {}) };
   sessionStorage.setItem("quick-display-v1", JSON.stringify(credentials));
   return credentials;
 }

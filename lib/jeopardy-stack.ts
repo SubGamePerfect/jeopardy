@@ -12,6 +12,7 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as eventSources from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
@@ -53,6 +54,14 @@ export class JeopardyStack extends cdk.Stack {
     const groundedGeneration = !(groundedContext === false || groundedContext === 'false');
     const textModelId = 'us.amazon.nova-2-lite-v1:0';
     const embeddingModelId = 'amazon.titan-embed-text-v2:0';
+    // TypeSafe Jev answers closed-set judgments (answer judging, fit, fact checks, audits); Nova stays the fallback.
+    const jevContext = this.node.tryGetContext('jevDecisions');
+    const jevDecisions = !(jevContext === false || jevContext === 'false');
+    const typesafeKeyName = '/jeopardy/typesafe-api-key';
+    const typesafeKey = ssm.StringParameter.fromSecureStringParameterAttributes(this, 'TypesafeApiKey', {
+      parameterName: typesafeKeyName,
+    });
+    const jevEnvironment: Record<string, string> = jevDecisions ? { TYPESAFE_API_KEY_PARAMETER: typesafeKeyName } : {};
 
     // ── Hosted Zone lookup ──────────────────────────────────────────────────
     const hostedZone = isolatedTest ? undefined : route53.HostedZone.fromLookup(this, 'HostedZone', {
@@ -179,6 +188,7 @@ export class JeopardyStack extends cdk.Stack {
         GROUNDED_GENERATION: groundedGeneration ? 'on' : 'off',
         GENERATION_USER_DAILY_LIMIT: '30',
         GENERATION_GLOBAL_DAILY_LIMIT: '3000',
+        ...jevEnvironment,
       },
       entry: path.join(__dirname, '../lambda/sets/generate.ts'),
       handler: 'handler',
@@ -189,6 +199,7 @@ export class JeopardyStack extends cdk.Stack {
     setsTable.grantReadWriteData(generateSetHandler);
     questionBankTable.grantReadWriteData(generateSetHandler);
     indexBucket.grantRead(generateSetHandler, 'topic-index/*');
+    if (jevDecisions) typesafeKey.grantRead(generateSetHandler);
     generateSetHandler.addToRolePolicy(new iam.PolicyStatement({
       actions: ['bedrock:InvokeModel'],
       resources: [
@@ -253,7 +264,7 @@ export class JeopardyStack extends cdk.Stack {
       ...commonLambdaProps,
       environment: { ...commonLambdaProps.environment, QUICK_GAME_ENABLED: String(quickGameEnabled),
         QUESTION_BANK_TABLE: questionBankTable.tableName, INDEX_BUCKET: indexBucket.bucketName,
-        ...(quickGameEnabled ? { ANSWER_JUDGE_MODEL_ID: textModelId } : {}) },
+        ...(quickGameEnabled ? { ANSWER_JUDGE_MODEL_ID: textModelId, ...jevEnvironment } : {}) },
       // Quick games load the in-memory topic index to build boards.
       ...(quickGameEnabled ? { memorySize: 1769 } : {}),
       entry: path.join(__dirname, '../lambda/websocket/message.ts'),
@@ -267,6 +278,7 @@ export class JeopardyStack extends cdk.Stack {
       questionBankTable.grantReadWriteData(wsDisconnectHandler);
       questionBankTable.grantReadWriteData(wsMsgHandler);
       indexBucket.grantRead(wsMsgHandler, 'topic-index/*');
+      if (jevDecisions) typesafeKey.grantRead(wsMsgHandler);
       // AI fallback for answers the deterministic matcher rejects.
       wsMsgHandler.addToRolePolicy(new iam.PolicyStatement({
         actions: ['bedrock:InvokeModel'],

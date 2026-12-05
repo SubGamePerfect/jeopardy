@@ -82,7 +82,7 @@ export function validateSourceFiles(files: readonly SourceFile[], clearances: re
   validateClearances(clearances);
   if (!Array.isArray(files) || files.length === 0) throw new Error('At least one source file is required');
   const names = new Set<string>();
-  const expectedFormats: Record<Dataset, SourceFormat> = {
+  const expectedFormats: Partial<Record<Dataset, SourceFormat>> = {
     triviaqa: 'triviaqa-json', searchqa: 'searchqa-json', 'quasar-t': 'quasar-t-jsonl-gz',
   };
   for (const file of files) {

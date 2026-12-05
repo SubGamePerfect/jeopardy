@@ -6,6 +6,7 @@ import { useCountdown } from "../hooks/useCountdown";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { joinNames, rankStandings } from "@/lib/standings";
 import type { GameConfig } from "../types";
 import { DEFAULT_GAME_CONFIG } from "../types";
 import { GameSettingsCard } from "@/components/GameSettingsCard";
@@ -36,11 +37,7 @@ function WinnerReveal({
     return () => clearTimeout(timer);
   }, []);
 
-  const sorted = Object.entries(finalScores).sort(([, a], [, b]) => b - a);
-  const winnerConnId = sorted[0]?.[0];
-  const winnerPlayer = players.find((p) => p.connId === winnerConnId);
-  const winnerName = winnerPlayer?.playerName ?? winnerConnId;
-  const winnerScore = sorted[0]?.[1] ?? 0;
+  const { standings, winners } = rankStandings(finalScores, players);
 
   if (!revealed) {
     return (
@@ -68,39 +65,41 @@ function WinnerReveal({
 
   return (
     <div className="flex flex-col items-center py-12 animate-[winner-reveal_0.6s_ease-out]">
-      <Trophy className="w-20 h-20 text-gold mb-4 drop-shadow-[0_0_40px_rgba(245,197,24,0.8)] animate-[pulse-gold_2s_ease-in-out_infinite]" />
-      <h2 className="font-display text-5xl font-bold text-gold mb-2 animate-[glow-text-gold_3s_ease-in-out_infinite]">
-        {winnerName}
+      <Trophy className="w-20 h-20 text-gold mb-4 animate-[trophy-glow_2s_ease-in-out_infinite]" />
+      {winners.length > 1 && (
+        <p className="font-display font-bold uppercase tracking-[0.3em] text-secondary mb-2">It's a tie!</p>
+      )}
+      <h2 className="font-display text-5xl font-bold text-gold mb-2 text-center animate-[glow-text-gold_3s_ease-in-out_infinite]">
+        {joinNames(winners.map((winner) => winner.name))}
       </h2>
       <p className="font-display text-2xl text-white/60 mb-10">
-        ${winnerScore}
+        ${winners[0]?.score ?? 0}
       </p>
       <div className="flex gap-4 flex-wrap justify-center mb-10">
-        {sorted.map(([connId, score], i) => {
-          const player = players.find((p) => p.connId === connId);
+        {standings.map((standing) => {
           return (
             <div
-              key={connId}
+              key={standing.id}
               className={cn(
                 "flex flex-col items-center p-5 rounded-2xl border min-w-[120px]",
-                i === 0
+                standing.winner
                   ? "border-gold bg-gold/20 shadow-[0_0_30px_rgba(245,197,24,0.3)]"
                   : "border-white/10 bg-surface",
               )}
             >
               <span className="text-3xl mb-1">
-                {i === 0 ? "🏆" : `#${i + 1}`}
+                {standing.winner ? "🏆" : `#${standing.rank}`}
               </span>
               <span className="font-semibold text-white">
-                {player?.playerName ?? connId}
+                {standing.name}
               </span>
               <span
                 className={cn(
                   "font-display text-2xl font-bold mt-1",
-                  i === 0 ? "text-gold" : "text-white",
+                  standing.winner ? "text-gold" : "text-white",
                 )}
               >
-                ${score}
+                ${standing.score}
               </span>
             </div>
           );

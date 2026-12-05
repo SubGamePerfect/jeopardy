@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, apiFetch } from "../api";
 import { Button } from "@/components/ui/button";
+import { DifficultyToggle, type Difficulty } from "@/components/DifficultyToggle";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -12,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   ChevronLeft,
-  Tv2,
+  Check,
   Plus,
   X,
   Loader2,
@@ -47,6 +48,8 @@ interface GameSet {
 }
 
 const VALUES: Question["value"][] = [100, 200, 300, 400, 500];
+
+const MAX_CATEGORY_NAME = 80;
 
 function isGeneratedBoard(value: unknown): value is { categories: Category[]; repeatedParticipantHistory: boolean } {
   if (!value || typeof value !== "object" || !("categories" in value) ||
@@ -95,6 +98,11 @@ export default function SetBuilder() {
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generationMessage, setGenerationMessage] = useState("");
+  /** Where the latest generation was started, so its status and errors appear next to that control. */
+  const [messageAnchor, setMessageAnchor] = useState<"board" | "panel">("board");
+  const [messageIsError, setMessageIsError] = useState(false);
+  const [difficulty, setDifficulty] = useState<Difficulty>("party");
+  const panelStatusRef = useRef<HTMLDivElement>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [reportState, setReportState] = useState<"idle" | "sending" | "sent">("idle");
   const catInputRef = useRef<HTMLInputElement>(null);
@@ -144,10 +152,20 @@ export default function SetBuilder() {
     }
   }
 
+  function showMessage(message: string, anchor: "board" | "panel", isError: boolean) {
+    setGenerationMessage(message);
+    setMessageAnchor(anchor);
+    setMessageIsError(isError);
+    if (anchor === "panel" && message) {
+      requestAnimationFrame(() => panelStatusRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    }
+  }
+
   async function generateCategory(options: { slug?: string; name?: string } = {}) {
     const { slug, name } = options;
+    const anchor = slug ? "board" : "panel";
     setGenerating(true);
-    setGenerationMessage("");
+    showMessage("", anchor, false);
     setSuggestions([]);
     try {
       const path = slug
@@ -158,7 +176,8 @@ export default function SetBuilder() {
         missingValues?: number[];
         generatedCount?: number;
         repeatedParticipantHistory: boolean;
-      }>(path, { method: "POST", ...(name ? { body: JSON.stringify({ name }) } : {}) });
+        interpretation?: string;
+      }>(path, { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}), difficulty }) });
       setGameSet((prev) => prev ? {
         ...prev,
         categories: slug
@@ -166,17 +185,18 @@ export default function SetBuilder() {
           : [...prev.categories, result.category],
       } : prev);
       if (name) setNewCatName("");
+      const interpreted = result.interpretation ? `Interpreted as: ${result.interpretation} ` : "";
       const missing = result.missingValues?.length
         ? `No good questions were found for ${result.missingValues.map((value) => `$${value}`).join(", ")}; add those yourself. ` : "";
       const written = result.generatedCount
         ? `${result.generatedCount} ${result.generatedCount === 1 ? "clue was" : "clues were"} written by AI from Wikipedia; check them before playing. ` : "";
       const repeated = result.repeatedParticipantHistory ? "Some questions were previously used. " : "";
-      setGenerationMessage(`${missing}${written}${repeated}Generated questions are editable.`);
+      showMessage(`${interpreted}${missing}${written}${repeated}Generated questions are editable.`, anchor, false);
     } catch (error) {
       const offered = error instanceof ApiError && Array.isArray(error.body.suggestions)
         ? error.body.suggestions.filter((item): item is string => typeof item === "string") : [];
       setSuggestions(offered);
-      setGenerationMessage(`${error instanceof Error ? error.message : "Could not generate questions."}${offered.length ? " Try one of these instead:" : ""}`);
+      showMessage(`${error instanceof Error ? error.message : "Could not generate questions."}${offered.length ? " Try one of these instead:" : ""}`, anchor, true);
     } finally {
       setGenerating(false);
     }
@@ -184,18 +204,18 @@ export default function SetBuilder() {
 
   async function generateBoard() {
     setGenerating(true);
-    setGenerationMessage("");
+    showMessage("", "panel", false);
     try {
       const result = await apiFetch<unknown>(
-        `/sets/${setId}/generate-board`, { method: "POST" },
+        `/sets/${setId}/generate-board`, { method: "POST", body: JSON.stringify({ difficulty }) },
       );
       if (!isGeneratedBoard(result)) {
         throw new Error("The generated board response was invalid. Refresh the set to check whether it was saved.");
       }
       setGameSet((prev) => prev ? { ...prev, categories: result.categories } : prev);
-      setGenerationMessage(`${result.repeatedParticipantHistory ? "Some questions were previously used. " : ""}Generated questions are editable.`);
+      showMessage(`${result.repeatedParticipantHistory ? "Some questions were previously used. " : ""}Generated questions are editable.`, "board", false);
     } catch (error) {
-      setGenerationMessage(error instanceof Error ? error.message : "Could not generate the board.");
+      showMessage(error instanceof Error ? error.message : "Could not generate the board.", "panel", true);
     } finally {
       setGenerating(false);
     }
@@ -284,6 +304,44 @@ export default function SetBuilder() {
       }),
     );
 
+  function renderGenerationStatus() {
+    return (
+      <>
+        {generating && (
+          <p role="status" className="mb-4 text-sm text-on-surface-variant flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> Finding questions that fit… this can take up to 25 seconds.
+          </p>
+        )}
+        {generationMessage && (
+          <p
+            role={messageIsError ? "alert" : "status"}
+            className={messageIsError
+              ? "mb-4 rounded-xl border border-red-500/30 bg-red-900/20 text-red-300 px-4 py-3 text-sm"
+              : "mb-4 text-sm text-on-surface-variant"}
+          >
+            {generationMessage}
+          </p>
+        )}
+        {suggestions.length > 0 && !generating && (
+          <div className="mb-4 flex flex-wrap gap-2">
+            {suggestions.map((suggestion) => (
+              <Button
+                key={suggestion}
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={saving || !!editingQ || !!gameSet?.categories.some((cat) => cat.name.toLowerCase() === suggestion.toLowerCase())}
+                onClick={() => void generateCategory({ name: suggestion })}
+              >
+                {suggestion}
+              </Button>
+            ))}
+          </div>
+        )}
+      </>
+    );
+  }
+
   if (loading || !gameSet) {
     return (
       <div className="flex items-center justify-center h-64 text-white/40">
@@ -318,17 +376,12 @@ export default function SetBuilder() {
         <Button
           variant="gold"
           size="lg"
-          disabled={!isComplete || generating || saving}
-          title={
-            !isComplete ? "Complete all questions before hosting" : undefined
-          }
-          onClick={() => navigate(`/sets/${setId}/host`)}
-          className={cn(
-            isComplete && "animate-[pulse-gold_3s_ease-in-out_infinite]",
-          )}
+          disabled={generating || saving}
+          title="Changes save automatically. Host or Host for me from My Sets."
+          onClick={() => navigate("/sets")}
         >
-          <Tv2 className="w-4 h-4" />
-          Host Game
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+          Save &amp; return to My Sets
         </Button>
       </div>
 
@@ -362,32 +415,7 @@ export default function SetBuilder() {
       )}
 
       {/* Board */}
-      {generating && (
-        <p role="status" className="mb-4 text-sm text-on-surface-variant flex items-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin" /> Finding questions that fit… this can take up to 20 seconds.
-        </p>
-      )}
-      {generationMessage && (
-        <p role="status" className="mb-4 text-sm text-on-surface-variant">
-          {generationMessage}
-        </p>
-      )}
-      {suggestions.length > 0 && !generating && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          {suggestions.map((suggestion) => (
-            <Button
-              key={suggestion}
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={saving || !!editingQ || gameSet.categories.some((cat) => cat.name.toLowerCase() === suggestion.toLowerCase())}
-              onClick={() => void generateCategory({ name: suggestion })}
-            >
-              {suggestion}
-            </Button>
-          ))}
-        </div>
-      )}
+      {messageAnchor === "board" && renderGenerationStatus()}
       {gameSet.categories.length > 0 ? (
         <div className="overflow-x-auto mb-6 rounded-xl border border-outline-variant/20 shadow-[0_8px_40px_rgba(0,0,0,0.5)]">
           <table
@@ -401,20 +429,21 @@ export default function SetBuilder() {
                 {gameSet.categories.map((cat) => (
                   <th
                     key={cat.slug}
-                    className="bg-board border-b-2 border-black/40 px-3 py-4 text-center"
+                    className="group/header relative bg-board border-b-2 border-black/40 px-5 pt-4 pb-3 text-center align-top"
                   >
-                    <div className="flex items-center justify-center gap-2 group/header">
-                      <span className="font-display font-bold text-xs text-white uppercase tracking-widest leading-tight">
+                    <button
+                      disabled={generating || saving || !!editingQ}
+                      onClick={() => deleteCategory(cat.slug)}
+                      className="absolute top-1.5 right-1.5 opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 text-white/30 hover:text-red-400 transition-all"
+                      title="Delete category"
+                      aria-label={`Delete ${cat.name}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="min-h-[3rem] flex items-center justify-center">
+                      <span className="font-display font-bold text-xs text-white uppercase tracking-widest leading-tight break-words">
                         {cat.name}
                       </span>
-                      <button
-                        disabled={generating || saving || !!editingQ}
-                        onClick={() => deleteCategory(cat.slug)}
-                        className="opacity-0 group-hover/header:opacity-100 text-white/30 hover:text-red-400 transition-all shrink-0"
-                        title="Delete category"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                     <button
                       type="button"
@@ -498,7 +527,9 @@ export default function SetBuilder() {
             value={newCatName}
             disabled={generating || saving || !!editingQ}
             onChange={(e) => setNewCatName(e.target.value)}
-            placeholder="e.g. US History, Famous Quotes, Science…"
+            maxLength={MAX_CATEGORY_NAME}
+            aria-describedby="category-name-help"
+            placeholder="e.g. Katseye, Famous Quotes, 2010s Music…"
             className="flex-1"
           />
           <Button type="submit" variant="board" disabled={!newCatName.trim() || generating || saving || !!editingQ}>
@@ -527,6 +558,14 @@ export default function SetBuilder() {
         >
           Generate a 5-category game
         </Button>}
+        <p id="category-name-help" className="text-xs text-on-surface-variant/50 mt-2">
+          Add a hint in parentheses to steer generation, like “Urban Dictionary Terms (give the definition, answer is the term)”.
+          {newCatName.length > MAX_CATEGORY_NAME - 15 && ` ${newCatName.length}/${MAX_CATEGORY_NAME} characters.`}
+        </p>
+        <DifficultyToggle value={difficulty} onChange={setDifficulty} disabled={generating} className="mt-4 pt-4 border-t border-white/8" />
+        <div ref={panelStatusRef} className="mt-3 empty:hidden">
+          {messageAnchor === "panel" && renderGenerationStatus()}
+        </div>
         {gameSet.categories.length > 0 && (
           <p className="text-xs text-on-surface-variant/50 mt-2">
             {gameSet.categories.length}/6 categories · Standard Jeopardy uses 6
