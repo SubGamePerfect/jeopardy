@@ -1,9 +1,13 @@
 import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
+import { categoryState, decideFit } from './decisions';
+import { DecisionModel } from './jev';
 
 export interface ModelClient {
   /** Returns the model's text reply. `system` is cached by Bedrock when `cacheSystem` is set. */
   converse(system: string, user: string, options: { maxTokens: number; cacheSystem?: boolean }): Promise<string>;
   embed(text: string): Promise<number[]>;
+  /** Jev, for closed-set judgments (fit, fact checks, audits); the text model is the fallback when it fails. */
+  readonly decisions?: DecisionModel;
 }
 
 export class ModelResponseError extends Error {
@@ -18,6 +22,7 @@ export class BedrockModelClient implements ModelClient {
     private readonly client: BedrockRuntimeClient,
     private readonly textModel: string,
     private readonly embeddingModel: string,
+    readonly decisions?: DecisionModel,
   ) {}
 
   async converse(system: string, user: string, options: { maxTokens: number; cacheSystem?: boolean }): Promise<string> {
@@ -124,6 +129,14 @@ export async function checkFit(
   items: readonly { id: string; clue: string; answer: string }[],
 ): Promise<Set<string>> {
   if (!items.length) return new Set();
+  if (model.decisions) {
+    try {
+      return await decideFit(model.decisions, categoryState(category.name, category.profile, category.description),
+        category.profile?.modern === true, items);
+    } catch (error) {
+      console.warn('Jev fit check failed; using the text model', { error: error instanceof Error ? error.message : error });
+    }
+  }
   const keys = items.map((_, index) => `q${index}`);
   const payload = items.map((item, index) => ({ id: keys[index], q: item.clue.slice(0, 300), a: item.answer.slice(0, 80) }));
   const reply = extractJson(await model.converse(FIT_SYSTEM,

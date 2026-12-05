@@ -2,6 +2,7 @@ import { screenQuestion } from './answer-screen';
 import { assignSlots } from './assignment';
 import { categoryBrief, extractJson, ModelClient, ModelResponseError, SeedProfile } from './bedrock';
 import { withinTimeRange } from './contract';
+import { categoryState, decideVerified } from './decisions';
 import { questionFingerprint, questionRevision } from './records';
 import { Difficulty, QuestionValue } from './selection';
 import { ArticleSection, Wikipedia } from './wikipedia';
@@ -283,6 +284,20 @@ export function approvedDrafts(reply: string, count: number): Set<number> {
   return approved;
 }
 
+/** Jev's per-draft fact and fit checks, or undefined when Jev is not configured or fails (the text model then verifies). */
+async function jevVerified(
+  model: ModelClient, name: string, profile: SeedProfile, cited: readonly Passage[], drafts: readonly Draft[],
+): Promise<Set<number> | undefined> {
+  if (!model.decisions) return undefined;
+  try {
+    return await decideVerified(model.decisions, categoryState(name, profile, profile.description), profile.modern === true,
+      cited, drafts.map(draft => ({ clue: draft.clue, answer: draft.answer, passage: cited.indexOf(draft.passage) + 1 })));
+  } catch (error) {
+    console.warn('Jev fact check failed; using the text model', { error: error instanceof Error ? error.message : error });
+    return undefined;
+  }
+}
+
 function toQuestion(draft: Draft, value: QuestionValue): GeneratedQuestion {
   return {
     id: questionFingerprint(draft.clue, draft.answer), revision: questionRevision(draft.clue, draft.answer, []),
@@ -322,6 +337,7 @@ export async function generateGroundedQuestions(
     };
     let drafts: Draft[];
     let verdictReply: string;
+    let approved: Set<number> | undefined;
     try {
       drafts = screenDrafts(extractJson(await model.converse(WRITE_SYSTEM,
         `${brief}\n\nINPUT:\n${JSON.stringify(request)}\n\nNow output exactly ${count} questions as a JSON array, each with a different answer, ` +
@@ -330,7 +346,8 @@ export async function generateGroundedQuestions(
       drafted += drafts.length;
       // The verifier sees each cited passage once, so it can check details beyond the single evidence sentence.
       const cited = [...new Set(drafts.map(draft => draft.passage))];
-      verdictReply = await model.converse(VERIFY_SYSTEM,
+      approved = await jevVerified(model, name, profile, cited, drafts);
+      verdictReply = approved ? '' : await model.converse(VERIFY_SYSTEM,
         `${brief}\n\nPASSAGES:\n${JSON.stringify(cited.map((passage, index) => ({ passage: index + 1, title: passage.title, text: passage.text })))}` +
         `\n\nITEMS:\n${JSON.stringify(drafts.map((draft, index) =>
           ({ index, passage: cited.indexOf(draft.passage) + 1, clue: draft.clue, answer: draft.answer, evidence: draft.evidence })))}` +
@@ -340,10 +357,10 @@ export async function generateGroundedQuestions(
       if (error instanceof ModelResponseError) continue;
       throw error;
     }
-    const approved = approvedDrafts(verdictReply, drafts.length);
+    const verdicts = approved ?? approvedDrafts(verdictReply, drafts.length);
     drafts.forEach((draft, index) => {
       used.add(normalized(draft.answer));
-      if (approved.has(index)) approvedPool.push(draft);
+      if (verdicts.has(index)) approvedPool.push(draft);
     });
     verified = compatibleDrafts(approvedPool);
   }

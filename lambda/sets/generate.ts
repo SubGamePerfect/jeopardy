@@ -1,3 +1,4 @@
+import { jevFromEnvironment } from '../question-bank/jev';
 import { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
@@ -418,7 +419,8 @@ export async function handler(event: APIGatewayProxyEventV2WithJWTAuthorizer): P
     const db = DynamoDBDocumentClient.from(new DynamoDBClient({}));
     const bankTable = process.env.QUESTION_BANK_TABLE!;
     const model = new BedrockModelClient(new BedrockRuntimeClient({}),
-      process.env.TEXT_MODEL_ID ?? 'us.amazon.nova-2-lite-v1:0', process.env.EMBEDDING_MODEL_ID ?? 'amazon.titan-embed-text-v2:0');
+      process.env.TEXT_MODEL_ID ?? 'us.amazon.nova-2-lite-v1:0', process.env.EMBEDDING_MODEL_ID ?? 'amazon.titan-embed-text-v2:0',
+      jevFromEnvironment());
     const bank = new TopicBank(db, bankTable, new S3IndexStore(new S3Client({}), process.env.INDEX_BUCKET!), { auditModel: model });
     const wikipedia = new Wikipedia(fetch);
     defaultHandler = createGenerateHandler({

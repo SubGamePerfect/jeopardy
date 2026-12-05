@@ -7,6 +7,7 @@
  *   npx ts-node bin/generation-eval.ts --bucket <index bucket> --table <question bank table>
  *     [--version <staged index version>] [--cases cases.json] [--boards 5] [--difficulty party|classic]
  *     [--judge us.anthropic.claude-sonnet-4-6] [--out eval.json]
+ * Jev decisions are used when TYPESAFE_API_KEY is set, as in production; otherwise Nova makes them.
  */
 import { readFileSync, writeFileSync } from 'fs';
 import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
@@ -19,6 +20,7 @@ import { SeedMapper } from '../lambda/question-bank/seed-mapper';
 import { ACTIVE_BANK_KEY, S3IndexStore, TopicBank } from '../lambda/question-bank/topic-bank';
 import { INDEX_FORMAT } from '../lambda/question-bank/topic-index';
 import { Wikipedia } from '../lambda/question-bank/wikipedia';
+import { JevClient } from '../lambda/question-bank/jev';
 import { createGenerateHandler } from '../lambda/sets/generate';
 
 interface Clue { value: number; clue: string; answer: string }
@@ -131,7 +133,9 @@ async function main(): Promise<void> {
   }, { step: 'initialize' });
 
   const { db, setExisting } = sandbox(DynamoDBDocumentClient.from(new DynamoDBClient({ region: 'us-east-1' })), table, override);
-  const model = new BedrockModelClient(runtime, 'us.amazon.nova-2-lite-v1:0', 'amazon.titan-embed-text-v2:0');
+  const typesafeKey = process.env.TYPESAFE_API_KEY;
+  const model = new BedrockModelClient(runtime, 'us.amazon.nova-2-lite-v1:0', 'amazon.titan-embed-text-v2:0',
+    typesafeKey ? new JevClient(async () => typesafeKey) : undefined);
   const judge = new BedrockModelClient(runtime, arg('judge') ?? 'us.anthropic.claude-sonnet-4-6', 'unused');
   const bank = new TopicBank(db, table, new S3IndexStore(new S3Client({ region: 'us-east-1' }), bucket), { auditModel: model });
   const wikipedia = new Wikipedia(fetch);

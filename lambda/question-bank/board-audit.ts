@@ -1,4 +1,5 @@
 import { extractJson, ModelClient } from './bedrock';
+import { decideAudit } from './decisions';
 
 export interface AuditItem {
   /** Unique slot key, e.g. "<category>|<value>"; reserves are looked up by it. */
@@ -197,9 +198,24 @@ Reply with a JSON array of {"id": "<item id>", "problem": "<label>", "other": "<
 
 /** One model call reviewing every item together, so it can spot pairs that cue each other. */
 export async function modelAudit(
-  model: ModelClient, items: readonly AuditItem[], meanings: ReadonlyMap<string, string> = new Map(),
+  model: ModelClient, items: readonly AuditItem[], meanings: ReadonlyMap<string, string> = new Map(), timeoutMs?: number,
 ): Promise<AuditFlag[]> {
   if (!items.length) return [];
+  if (model.decisions) {
+    try {
+      // Player-written pairs cannot be repaired, so they are not asked about.
+      const entries = items.map(item => ({ ...item, skipPairs: item.locked
+        ? new Set(items.flatMap((other, index) => other.locked ? [index] : [])) : undefined }));
+      return (await decideAudit(model.decisions, entries, meanings, timeoutMs)).map(({ index, problem, other }) => {
+        // A locked clue that points at another answer is kept; the item it gives away is replaced instead.
+        const swap = other !== undefined && items[index].locked && !items[other].locked;
+        const [target, related] = swap ? [other, index] : [index, other];
+        return { key: items[target].key, reason: problem, ...(related !== undefined ? { other: items[related].key } : {}) };
+      });
+    } catch (error) {
+      console.warn('Jev board audit failed; using the text model', { error: error instanceof Error ? error.message : error });
+    }
+  }
   const ids = items.map((_, index) => `i${index}`);
   const groups = [...new Set(items.map(item => item.group))].map(group => ({
     category: group,
@@ -244,7 +260,7 @@ async function timedModelAudit(items: readonly AuditItem[], options: AuditOption
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
-      modelAudit(options.model, items, options.meanings),
+      modelAudit(options.model, items, options.meanings, options.modelTimeoutMs ?? 8000),
       new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), options.modelTimeoutMs ?? 8000); }),
     ]);
   } catch (error) {
