@@ -417,6 +417,17 @@ describe('grounded generation', () => {
     expect(out.selected.map(question => question.answer)).toEqual(['Cluedo']);
   });
 
+  test('says why nothing was written', async () => {
+    const run = async (replies: string[]) => generateGroundedQuestions(
+      { converse: jest.fn(async () => replies.shift() ?? '[]'), embed: jest.fn() }, wikipedia,
+      { name: 'Board Games', profile }, [100], { difficulty: 'classic', random: () => 0 });
+    const rejected = await run([JSON.stringify([
+      draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.', 1),
+    ]), '[[0, false]]']);
+    expect(rejected).toMatchObject({ selected: [], empty: 'none-approved' });
+    expect((await run(['[{"clue": "unterminated', 'not json'])).empty).toBe('no-drafts');
+  });
+
   test('maps pageviews to a bounded percent-correct estimate', () => {
     expect(pageviewPercent(0)).toBe(5);
     expect(pageviewPercent(1_000_000)).toBeCloseTo(80, 0);

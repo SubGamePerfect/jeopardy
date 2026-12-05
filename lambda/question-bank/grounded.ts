@@ -31,6 +31,8 @@ export interface GroundedResult {
   selected: GeneratedQuestion[];
   /** Verified questions that were not needed, valued by their own difficulty; used to repair audit flags. */
   reserves: GeneratedQuestion[];
+  /** Why nothing was written, for the generation log. */
+  empty?: 'no-passages' | 'no-drafts' | 'none-approved';
 }
 
 interface Passage {
@@ -303,10 +305,11 @@ export async function generateGroundedQuestions(
   const { name, profile } = category;
   const targets = TARGET_PERCENT[options.difficulty ?? 'party'];
   const passages = await gatherPassages(wikipedia, name, profile, options.random);
-  if (!passages.length) return { selected: [], reserves: [] };
+  if (!passages.length) return { selected: [], reserves: [], empty: 'no-passages' };
   const brief = categoryBrief(name, profile);
   const approvedPool: Draft[] = [];
   let verified: Draft[] = [];
+  let drafted = 0;
   const used = new Set((options.forbiddenAnswers ?? []).map(normalized));
   // Ask for extras so the board audit has reserves to swap in.
   const wanted = values.length + 2;
@@ -324,6 +327,7 @@ export async function generateGroundedQuestions(
         `${brief}\n\nINPUT:\n${JSON.stringify(request)}\n\nNow output exactly ${count} questions as a JSON array, each with a different answer, ` +
         'drawing on as many different passages as possible.', { maxTokens: 300 * count + 300 }), '['), passages, used, name, profile);
       if (!drafts.length) continue;
+      drafted += drafts.length;
       // The verifier sees each cited passage once, so it can check details beyond the single evidence sentence.
       const cited = [...new Set(drafts.map(draft => draft.passage))];
       verdictReply = await model.converse(VERIFY_SYSTEM,
@@ -343,7 +347,7 @@ export async function generateGroundedQuestions(
     });
     verified = compatibleDrafts(approvedPool);
   }
-  if (!verified.length) return { selected: [], reserves: [] };
+  if (!verified.length) return { selected: [], reserves: [], empty: drafted ? 'none-approved' : 'no-drafts' };
   await blendPageviews(wikipedia, verified);
   const assignment = assignSlots(values.length, verified.length + values.length, (slot, index) =>
     index >= verified.length ? 10_000 : Math.abs(verified[index].percentCorrect - targets[values[slot]]));

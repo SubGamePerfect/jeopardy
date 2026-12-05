@@ -144,8 +144,10 @@ export function createGenerateHandler(deps: GenerateDeps) {
   ): Promise<GroundedResult> {
     if (!deps.grounded || !values.length) return { selected: [], reserves: [] };
     try {
-      return await generateGroundedQuestions(deps.model, deps.wikipedia, { name, profile }, values,
+      const result = await generateGroundedQuestions(deps.model, deps.wikipedia, { name, profile }, values,
         { forbiddenAnswers: avoidAnswers, difficulty });
+      if (result.empty) problems.push(`grounded-${result.empty}`);
+      return result;
     } catch (error) {
       problems.push(error instanceof WikipediaUnavailableError ? 'wikipedia-unavailable' : 'grounded-failed');
       console.warn('Grounded generation failed', { error: error instanceof Error ? error.message : error });
