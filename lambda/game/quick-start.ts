@@ -8,6 +8,8 @@ import { startQuickSession, Timing } from './quick-session';
 import { retryQuickConflict } from './quick-retry';
 import { parseQuickSettings, quickSettingsTiming } from './quick-settings';
 import { verifyRoomCapability } from './room-capability';
+import { savedBoardCategories } from './saved-board';
+import { startQuickGame } from './quick-game';
 
 export async function startQuickLobby(
   ddb: DynamoDBDocumentClient,
@@ -83,9 +85,18 @@ async function startQuickLobbyOnce(
   );
   const settings = room.quickSettings === undefined ? null : parseQuickSettings(room.quickSettings);
   const roomTiming = settings ? quickSettingsTiming(settings) : timing;
-  const prepared = await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), roomTiming, random);
+  const saved = room.quickSetId !== undefined;
+  if (saved && typeof room.quickSetId !== 'string') throw new Error('Invalid saved board identifier');
+  const prepared = saved ? {
+    session: { game: startQuickGame(savedBoardCategories(room.quickSetId, room.quickBoard),
+      snapshot.participants.map(({ player }) => player), random, 'set') },
+    bankVersion: null, questionIds: [],
+    historyIds: [...new Set(snapshot.participants.map(({ historyId }) => historyId))],
+    repeatedParticipantHistory: false,
+  } : await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), roomTiming, random);
   const committedAt = clock();
   const started = startQuickSession(roomCode, prepared.session.game, committedAt, roomTiming);
+  if (saved) started.session.questionSource = 'set';
   if (settings) {
     started.session = { ...started.session, timing: roomTiming, wrongAnswerPenalty: settings.wrongAnswerPenalty };
   }

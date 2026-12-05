@@ -332,6 +332,20 @@ the home page opens the same game-settings card (answer, buzz and steal timers,
 wrong-answer penalty; timers cannot be disabled because there is no host to
 advance play). Continuing creates the room with those settings and opens
 `/tv?room=CODE` in the same tab, which shows the lobby and later the board.
+Saved boards also offer **Host for me** in My Sets, alongside manual **Host**.
+This opens `/sets/:setId/host-for-me` with the same automatic-game settings.
+The authenticated `POST /sets/{setId}/host-for-me` endpoint checks ownership
+and snapshots 1–6 complete categories, with all five dollar-value clues and
+answers per category. A transaction checks the set's category revision before
+reserving the room; concurrent edits require a refresh and retry. Later edits
+or deletion of the original set do not change the room's snapshot.
+Saved games reuse Quick Game's TV/player flow, automatic answer checking,
+scoring, reconnects, and deadlines. They end after every saved question has
+been played, rather than assuming 25 questions. They do not generate replacement
+questions, query the question bank, or write bank usage history for saved clues.
+Only the owner needs to sign in to create the room; the owner can then join
+on a phone like any other player. The existing quick-game feature flag also
+gates this option. No new storage tables or workers are required.
 Players join from the home page's normal Join Game; the client tries the quick
 join route first and falls back to the hosted flow when the server answers 404
 for a non-quick room. The TV display's capability lives in that tab's session

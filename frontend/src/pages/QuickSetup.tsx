@@ -1,23 +1,43 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Monitor, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Monitor, Sparkles, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameSettingsCard } from "@/components/GameSettingsCard";
 import { createQuickRoom, quickSettingsFromConfig } from "@/lib/quickGame";
 import { DEFAULT_GAME_CONFIG } from "../types";
 import type { GameConfig } from "../types";
+import { apiFetch } from "../api";
 
 export default function QuickSetup() {
   const navigate = useNavigate();
+  const { setId } = useParams();
+  const [savedSet, setSavedSet] = useState<{ setId: string; title: string } | null>(null);
+  const [loading, setLoading] = useState(!!setId);
   const [config, setConfig] = useState<GameConfig>(DEFAULT_GAME_CONFIG);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSavedSet(null);
+    setError(null);
+    setLoading(!!setId);
+    if (setId) {
+      apiFetch<{ setId: string; title: string }>(`/sets/${encodeURIComponent(setId)}`)
+        .then(set => { if (!cancelled) setSavedSet({ setId: set.setId, title: set.title }); })
+        .catch(caught => {
+          if (!cancelled) setError(caught instanceof Error ? caught.message : "Could not load the board.");
+        })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }
+    return () => { cancelled = true; };
+  }, [setId]);
 
   async function confirm() {
     setBusy(true);
     setError(null);
     try {
-      const { roomCode } = await createQuickRoom(quickSettingsFromConfig(config));
+      const { roomCode } = await createQuickRoom(quickSettingsFromConfig(config), savedSet ?? undefined);
       navigate(`/tv?room=${roomCode}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not create the game.");
@@ -31,17 +51,20 @@ export default function QuickSetup() {
         <Sparkles className="w-5 h-5 text-secondary shrink-0" />
         <div>
           <p className="font-display font-bold text-secondary text-sm uppercase tracking-widest leading-none">
-            Quick game
+            {setId ? "Host for me" : "Quick game"}
           </p>
           <p className="text-white/40 text-xs mt-1">
-            We'll generate a fresh board of 5 categories from the question
-            bank. Pick your settings, then put the next screen on the TV —
-            players join from there with the room code.
+            {setId
+              ? <>Play {savedSet ? <strong>{savedSet.title}</strong> : "your saved board"} with automatic clue selection, answer checking, timers, and scoring. Your saved questions stay unchanged.</>
+              : <>We'll generate a fresh board of 5 categories from the question bank.</>}
+            {" "}Pick your settings, then put the next screen on the TV —
+            players join from there with the room code. You can join and play too.
           </p>
         </div>
       </div>
 
-      <GameSettingsCard config={config} onChange={setConfig} allowDisableTimers={false} />
+      {loading ? <Loader2 className="w-6 h-6 animate-spin mx-auto" /> :
+        <GameSettingsCard config={config} onChange={setConfig} allowDisableTimers={false} />}
 
       {error && (
         <div role="alert" className="rounded-xl border border-red-500/30 bg-red-900/20 text-red-300 px-4 py-3 text-sm">
@@ -53,7 +76,7 @@ export default function QuickSetup() {
         variant="gold"
         size="xl"
         onClick={confirm}
-        disabled={busy}
+        disabled={busy || loading || (!!setId && savedSet?.setId !== setId)}
         className="w-full gap-3 font-display font-black uppercase tracking-wider rounded-2xl"
       >
         <Monitor className="w-5 h-5" />

@@ -14,6 +14,7 @@ export interface QuickSession {
   /** Per-room timing chosen at setup; falls back to the caller's default timing when absent. */
   timing?: Timing;
   wrongAnswerPenalty?: boolean;
+  questionSource?: 'set';
 }
 
 export type QuickAction =

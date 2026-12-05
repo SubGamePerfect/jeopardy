@@ -117,4 +117,16 @@ describe('quick game persistence', () => {
     await expect(persistQuickTransition(ddb, 'games', 'bank', 'ABCD', 0, result.session, result.events, 123, [historyIds[0], historyIds[0]], 1))
       .rejects.toThrow('Invalid');
   });
+
+  test('saved-board clue presentation writes session events but never question-bank exposure records', async () => {
+    const saved = { ...initial, questionSource: 'set' as const };
+    const selected = transitionQuickSession('ABCD', saved, { type: 'select', playerId: 'one', categorySlug: 'c0', value: 100 }, 1, timing, () => 0);
+    mockSend.mockResolvedValueOnce({});
+    await persistQuickTransition(ddb, 'games', 'bank', 'ABCD', 0, selected.session, selected.events, 123, historyIds, 1);
+    const writes = mockSend.mock.calls[0][0].input.TransactItems;
+    expect(writes).toHaveLength(3);
+    expect(writes.every((write: { Put?: { TableName: string }; Update?: { TableName: string } }) =>
+      (write.Put ?? write.Update)?.TableName === 'games')).toBe(true);
+    expect(writes[0].Update.ExpressionAttributeValues[':session'].questionSource).toBe('set');
+  });
 });

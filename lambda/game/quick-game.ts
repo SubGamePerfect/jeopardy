@@ -59,16 +59,19 @@ function activeQuestion(game: QuickGame): QuickQuestion {
   return question;
 }
 
-export function startQuickGame(board: QuickCategory[], players: QuickPlayer[], random: ChooseRandom = randomInt): QuickGame {
-  if (board.length !== 5 || new Set(board.map(category => category.slug)).size !== 5 ||
+export function startQuickGame(
+  board: QuickCategory[], players: QuickPlayer[], random: ChooseRandom = randomInt, source: 'bank' | 'set' = 'bank',
+): QuickGame {
+  if ((source === 'bank' ? board.length !== 5 : board.length < 1 || board.length > 6) ||
+      new Set(board.map(category => category.slug)).size !== board.length ||
       board.some(category => !category.name.trim() || !category.slug.trim() ||
         category.questions.length !== 5 || QUESTION_VALUES.some(value => !category.questions.some(question => question.value === value)))) {
-    throw new Error('Quick games require five distinct complete categories');
+    throw new Error(source === 'bank' ? 'Quick games require five distinct complete categories' : 'Saved games require 1 to 6 distinct complete categories');
   }
   const questions = board.flatMap(category => category.questions);
-  if (new Set(questions.map(question => question.id)).size !== 25 ||
+  if (new Set(questions.map(question => question.id)).size !== board.length * 5 ||
       questions.some(question => !question.id.trim() || !question.clue.trim() || !question.answer.trim())) {
-    throw new Error('Quick games require 25 distinct complete questions');
+    throw new Error(source === 'bank' ? 'Quick games require 25 distinct complete questions' : 'Saved games require distinct complete questions');
   }
   if (new Set(players.map(item => item.id)).size !== players.length ||
       players.some(item => !item.id.trim() || !item.name.trim() || !Number.isFinite(item.score))) {
@@ -101,7 +104,7 @@ export function buzzQuickGame(game: QuickGame, playerId: string): QuickGame {
 function resolve(game: QuickGame, winnerId: string | null, random: ChooseRandom): QuickGame {
   const question = activeQuestion(game);
   const usedQuestionIds = [...game.usedQuestionIds, question.id];
-  const ended = usedQuestionIds.length === 25;
+  const ended = usedQuestionIds.length === game.board.reduce((count, category) => count + category.questions.length, 0);
   return {
     ...game, phase: ended ? 'ended' : 'choosing',
     chooserId: ended ? null : winnerId ?? randomPlayer(game.players, random),

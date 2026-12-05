@@ -89,9 +89,10 @@ function HostedTV() {
 
   const isStealPhase =
     state.stealDeadline !== null && !state.buzzedPlayer && state.activeQuestion;
+  const isLobby = state.phase === "lobby";
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-navy">
+    <div className={cn("h-screen overflow-hidden flex flex-col bg-navy", isLobby && "pt-16")}>
       {/* Ambient background blobs */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className="absolute -top-24 -left-24 w-[500px] h-[500px] bg-secondary/5 rounded-full blur-[120px]" />
@@ -107,20 +108,21 @@ function HostedTV() {
         </div>
       )}
 
-      {/* Header — room code top-left, brand top-right */}
-      <header className="relative z-10 shrink-0 flex items-center justify-between px-6 py-3">
-        <div className="bg-[#22103a] border border-outline-variant/20 px-4 py-1.5 rounded-full flex items-center gap-2">
-          <span className="text-[10px] font-bold text-secondary tracking-widest uppercase">
-            ROOM
+      {!isLobby && (
+        <header className="relative z-10 shrink-0 flex items-center justify-between px-6 py-3">
+          <div className="bg-[#22103a] border border-outline-variant/20 px-4 py-1.5 rounded-full flex items-center gap-2">
+            <span className="text-[10px] font-bold text-secondary tracking-widest uppercase">
+              ROOM
+            </span>
+            <span className="font-display font-black text-sm text-gold tracking-widest">
+              {roomCode}
+            </span>
+          </div>
+          <span className="font-display font-black italic text-gold text-xl uppercase tracking-tight drop-shadow-glow">
+            JEOPARDY!
           </span>
-          <span className="font-display font-black text-sm text-gold tracking-widest">
-            {roomCode}
-          </span>
-        </div>
-        <span className="font-display font-black italic text-gold text-xl uppercase tracking-tight drop-shadow-glow">
-          JEOPARDY!
-        </span>
-      </header>
+        </header>
+      )}
 
       {/* Scoreboard strip — shown on board only, hidden during clue view */}
       {state.players.length > 0 && !state.activeQuestion && (
@@ -199,7 +201,7 @@ function HostedTV() {
       )}
 
       {/* Lobby */}
-      {state.phase === "lobby" && (
+      {isLobby && (
         <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-10">
           <p className="font-display font-black italic text-7xl uppercase tracking-tight text-gold drop-shadow-[0_0_40px_rgba(255,254,172,0.5)] animate-[glow-text-gold_3s_ease-in-out_infinite]">
             JEOPARDY!

@@ -343,10 +343,15 @@ export class JeopardyStack extends cdk.Stack {
         ...commonLambdaProps, entry: path.join(__dirname, '../lambda/game/quick-http.ts'), handler: 'handler',
       });
       gamesTable.grantReadWriteData(quickHttpHandler);
+      setsTable.grantReadData(quickHttpHandler);
       const quickHttpIntegration = new HttpLambdaIntegration('QuickHttpIntegration', quickHttpHandler);
       for (const route of ['/quick/rooms', '/quick/rooms/{roomCode}/players']) {
         httpApi.addRoutes({ path: route, methods: [HttpMethod.POST], integration: quickHttpIntegration });
       }
+      httpApi.addRoutes({
+        path: '/sets/{setId}/host-for-me', methods: [HttpMethod.POST],
+        integration: quickHttpIntegration, authorizer: cognitoAuthorizer,
+      });
     }
 
     // Sets CRUD routes (all require auth)
