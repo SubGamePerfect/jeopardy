@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * Prepare TriviaQA / Quasar-T ingest records for topic enrichment.
+ * Prepare TriviaQA / Quasar-T / Open Trivia DB ingest records for topic enrichment.
  * Parses source records, drops deterministic format defects, merges duplicates
  * and writes one JSON object per line: { id, clue, answer, aliases, sources }.
  */
 import { createWriteStream, readFileSync } from 'fs';
 import { formatFlags } from '../lambda/question-bank/format-screen';
+import { openTdbRejection, parseOpenTdbRecord } from '../lambda/question-bank/opentdb';
 import { parseQuasarTRecord } from '../lambda/question-bank/quasar';
 import { createQuestionRecord, mergeQuestionRecords, QuestionRecord } from '../lambda/question-bank/records';
 import { parseTriviaQaRecord } from '../lambda/question-bank/triviaqa';
@@ -30,7 +31,11 @@ export function prepareRecord(entry: { dataset: string; version: string; record:
   try {
     if (entry.dataset === 'triviaqa') question = parseTriviaQaRecord(entry.record, entry.version);
     else if (entry.dataset === 'quasar-t') question = parseQuasarTRecord(entry.record, entry.version);
-    else return { reason: 'excluded-source' };
+    else if (entry.dataset === 'opentdb') {
+      const rejection = openTdbRejection(entry.record);
+      if (rejection) return { reason: rejection };
+      question = parseOpenTdbRecord(entry.record, entry.version);
+    } else return { reason: 'excluded-source' };
   } catch {
     return { reason: 'parse' };
   }

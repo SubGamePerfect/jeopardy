@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { joinNames, rankStandings } from "@/lib/standings";
 
 export const VALUES = [100, 200, 300, 400, 500];
 
@@ -78,9 +80,12 @@ export function TimerBar({
 export function WinnerRevealTV({
   finalScores,
   players,
+  children,
 }: {
   finalScores: Record<string, number>;
   players: { connId: string; playerName: string }[];
+  /** Controls shown under the standings, such as play again. */
+  children?: ReactNode;
 }) {
   const [revealed, setRevealed] = useState(false);
 
@@ -89,11 +94,8 @@ export function WinnerRevealTV({
     return () => clearTimeout(timer);
   }, []);
 
-  const sorted = Object.entries(finalScores).sort(([, a], [, b]) => b - a);
-  const winnerConnId = sorted[0]?.[0];
-  const winnerPlayer = players.find((p) => p.connId === winnerConnId);
-  const winnerName = winnerPlayer?.playerName ?? winnerConnId;
-  const winnerScore = sorted[0]?.[1] ?? 0;
+  const { standings, winners } = rankStandings(finalScores, players);
+  const tie = winners.length > 1;
 
   if (!revealed) {
     return (
@@ -119,46 +121,41 @@ export function WinnerRevealTV({
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen gap-6 animate-[winner-reveal_0.6s_ease-out] px-6">
-      <Trophy className="w-24 h-24 text-gold drop-shadow-[0_0_50px_rgba(255,254,172,0.8)] animate-[pulse-gold_2s_ease-in-out_infinite]" />
-      <h1 className="font-display text-7xl font-black italic uppercase tracking-tight text-gold animate-[glow-text-gold_3s_ease-in-out_infinite] drop-shadow-[0_0_40px_rgba(255,254,172,0.5)]">
-        {winnerName}
+      <Trophy className="w-24 h-24 text-gold animate-[trophy-glow_2s_ease-in-out_infinite]" />
+      {tie && (
+        <p className="font-display font-bold uppercase tracking-[0.3em] text-secondary text-xl">It's a tie!</p>
+      )}
+      <h1 className="font-display text-7xl font-black italic uppercase tracking-tight text-gold text-center animate-[glow-text-gold_3s_ease-in-out_infinite] drop-shadow-[0_0_40px_rgba(255,254,172,0.5)]">
+        {joinNames(winners.map((winner) => winner.name))}
       </h1>
       <p className="font-display text-4xl font-bold text-on-surface-variant">
-        ${winnerScore}
+        ${winners[0]?.score ?? 0}
       </p>
       <div className="flex gap-4 flex-wrap justify-center mt-8">
-        {sorted.map(([connId, score], i) => {
-          const player = players.find((p) => p.connId === connId);
-          return (
-            <div
-              key={connId}
+        {standings.map((standing) => (
+          <div
+            key={standing.id}
+            className={cn(
+              "flex flex-col items-center p-6 rounded-2xl border min-w-[140px] backdrop-blur-md",
+              standing.winner
+                ? "border-gold/40 bg-[#291543] shadow-[0_0_40px_rgba(255,254,172,0.15)]"
+                : "border-outline-variant/20 bg-[#22103a]",
+            )}
+          >
+            <span className="text-4xl mb-2">{standing.winner ? "🏆" : `#${standing.rank}`}</span>
+            <span className="font-display font-bold text-lg text-on-surface">{standing.name}</span>
+            <span
               className={cn(
-                "flex flex-col items-center p-6 rounded-2xl border min-w-[140px] backdrop-blur-md",
-                i === 0
-                  ? "border-gold/40 bg-[#291543] shadow-[0_0_40px_rgba(255,254,172,0.15)]"
-                  : "border-outline-variant/20 bg-[#22103a]",
+                "font-display text-3xl font-black mt-1",
+                standing.winner ? "text-gold drop-shadow-glow" : "text-on-surface-variant",
               )}
             >
-              <span className="text-4xl mb-2">
-                {i === 0 ? "🏆" : `#${i + 1}`}
-              </span>
-              <span className="font-display font-bold text-lg text-on-surface">
-                {player?.playerName ?? connId}
-              </span>
-              <span
-                className={cn(
-                  "font-display text-3xl font-black mt-1",
-                  i === 0
-                    ? "text-gold drop-shadow-glow"
-                    : "text-on-surface-variant",
-                )}
-              >
-                ${score}
-              </span>
-            </div>
-          );
-        })}
+              ${standing.score}
+            </span>
+          </div>
+        ))}
       </div>
+      {children}
     </div>
   );
 }

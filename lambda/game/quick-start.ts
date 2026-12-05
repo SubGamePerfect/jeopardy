@@ -93,7 +93,7 @@ async function startQuickLobbyOnce(
     bankVersion: null, questionIds: [],
     historyIds: [...new Set(snapshot.participants.map(({ historyId }) => historyId))],
     repeatedParticipantHistory: false,
-  } : await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), roomTiming, random);
+  } : await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), roomTiming, random, settings?.difficulty ?? 'party');
   const committedAt = clock();
   const started = startQuickSession(roomCode, prepared.session.game, committedAt, roomTiming);
   if (saved) started.session.questionSource = 'set';

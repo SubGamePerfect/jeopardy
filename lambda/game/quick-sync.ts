@@ -93,6 +93,7 @@ export async function readQuickGameState(
     state: quickGamePublicState(room.quickSession.game),
     revision: room.quickRevision,
     deadline: room.quickSession.deadline,
+    interlude: room.quickSession.interlude ?? null,
     events,
     nextSequence: events.length ? events[events.length - 1].sequence : afterSequence,
     latestSequence: lastSequence,

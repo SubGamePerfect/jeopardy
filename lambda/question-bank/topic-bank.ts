@@ -3,7 +3,10 @@ import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-d
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { BankCategory } from './generate';
 import { BankUnavailableError } from './store';
-import { Candidate, QuestionValue, QUESTION_VALUES } from './selection';
+import { screenQuestion } from './answer-screen';
+import { ModelClient } from './bedrock';
+import { nameTimeHint, withinTimeRange } from './contract';
+import { bandFor, Candidate, Difficulty, partyPenalty, QuestionValue, QUESTION_VALUES } from './selection';
 import { answerKeys, IndexedQuestion, INDEX_FORMAT, TopicIndex } from './topic-index';
 import { topicById } from './taxonomy';
 import { QuestionUsage, readUsageHistory } from './usage-history';
@@ -75,8 +78,14 @@ export class TopicBank {
       now?: () => number;
       random?: (upperExclusive: number) => number;
       sleep?: (milliseconds: number) => Promise<void>;
+      /** Model used to audit generated boards for giveaways and ambiguity; deterministic checks run without it. */
+      auditModel?: ModelClient;
     } = {},
   ) {}
+
+  get auditModel(): ModelClient | undefined {
+    return this.options.auditModel;
+  }
 
   private now(): number {
     return (this.options.now ?? Date.now)();
@@ -144,28 +153,45 @@ export class TopicBank {
       const ready = pool.length >= 15 && QUESTION_VALUES.every(value =>
         pool.filter(question => bandDistance(question.value, value) <= 1).length >= MIN_BOARD_QUESTIONS_PER_VALUE);
       if (ready) {
-        categories.push({ id: `${index.version}#${topicId}`, name: topic.label, slug: topicId.replace(/\./g, '-'), group: topic.group });
+        const labeled = pool.some(question => question.audience !== undefined);
+        const popular = pool.filter(question => question.audience === 'pop-culture' || (question.era ?? 0) >= 2000).length;
+        categories.push({
+          id: `${index.version}#${topicId}`, name: topic.label, slug: topicId.replace(/\./g, '-'), group: topic.group,
+          ...(labeled ? { popularShare: popular / pool.length } : {}),
+        });
       }
     }
     if (categories.length < 5) throw new BankUnavailableError('The question bank has too few board-ready topics.');
     return categories;
   }
 
-  async candidates(category: BankCategory, values: readonly QuestionValue[], userIds: string | readonly string[]): Promise<Candidate[]> {
+  async candidates(
+    category: BankCategory, values: readonly QuestionValue[], userIds: string | readonly string[], difficulty: Difficulty = 'party',
+  ): Promise<Candidate[]> {
     const index = await this.active();
     const [version, topicId] = category.id.split('#');
     if (version !== index.version || !topicId) throw new Error('Category belongs to another question bank version');
     const excluded = await this.exclusions();
-    const pool = index.boardPool(topicId).filter(question => !excluded.has(question.record.id));
+    // A topic named for a period ("20th Century Events") drops clues whose years or labeled era fall outside it;
+    // clues with neither stay, since most of the pool has no era label.
+    const range = nameTimeHint(topicById(topicId)?.label ?? category.name);
+    const inRange = (question: IndexedQuestion) => !range || withinTimeRange({ ...question.record, era: question.era }, range) ||
+      (question.era === undefined && !/\b(?:1[5-9]\d{2}|20\d{2})\b/.test(`${question.record.clue} ${question.record.answer}`));
+    const pool = index.boardPool(topicId).filter(question =>
+      !excluded.has(question.record.id) && !screenQuestion(question.record) && inRange(question));
     const chosen: Candidate[] = [];
     // Samples never share an answer, so the board cannot repeat one within a category.
     const answers = new Set<string>();
     for (const value of values) {
-      const ranked = pool.filter(question => bandDistance(question.value, value) <= 1)
-        .map(question => ({ question, order: bandDistance(question.value, value) * 2 + this.random(1_000_000) / 1_000_000 }));
+      const band = bandFor(value, difficulty);
+      const ranked = pool.filter(question => bandDistance(question.value, band) <= 1)
+        .map(question => ({
+          question,
+          order: bandDistance(question.value, band) * 2 + this.random(1_000_000) / 1_000_000 + partyPenalty(question, difficulty),
+        }));
       ranked.sort((a, b) => a.order - b.order);
       const fresh = ranked.filter(item => !answerKeys(item.question.record).some(key => answers.has(key)));
-      const exact = fresh.filter(item => item.question.value === value);
+      const exact = fresh.filter(item => item.question.value === band);
       const sample = (exact.length >= MIN_BOARD_QUESTIONS_PER_VALUE ? exact : fresh).slice(0, BOARD_SAMPLE_PER_VALUE);
       for (const { question } of sample) {
         if (answerKeys(question.record).some(key => answers.has(key))) continue;

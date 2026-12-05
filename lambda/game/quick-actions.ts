@@ -95,6 +95,7 @@ async function applyQuickPlayerActionOnce(
     state: quickGamePublicState(result.session.game),
     revision: result.session.revision,
     deadline: result.session.deadline,
+    interlude: result.session.interlude ?? null,
     events: result.events,
   };
 }

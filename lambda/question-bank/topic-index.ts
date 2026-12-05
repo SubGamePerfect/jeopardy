@@ -1,12 +1,18 @@
-import { Dataset, questionFingerprint, questionRevision, QuestionRecord, SourceReference } from './records';
+import { Dataset, DATASETS, questionFingerprint, questionRevision, QuestionRecord, SourceReference } from './records';
 import { QuestionValue, QUESTION_VALUES } from './selection';
 
 export const INDEX_FORMAT = 'topic-index-v1';
 export const EMBEDDING_DIMENSIONS = 256;
-const DATASETS: readonly Dataset[] = ['triviaqa', 'searchqa', 'quasar-t'];
 
-/** Compact question row: [id, clue, answer, aliases, sources, topicIndexes, answerTypeIndex, band, percentCorrect, boardTopicIndex]. */
-export type IndexRow = [string, string, string, string[], string[], number[], number, number, number, number];
+/**
+ * Compact question row: [id, clue, answer, aliases, sources, topicIndexes, answerTypeIndex, band, percentCorrect,
+ * boardTopicIndex, era, audienceIndex]. The last two are optional (older indexes have 10 columns); era is a decade
+ * such as 2010 or 0 for timeless knowledge, and audienceIndex is -1 when unlabeled.
+ */
+export type IndexRow = [string, string, string, string[], string[], number[], number, number, number, number, number?, number?];
+
+export type Audience = 'school' | 'pop-culture' | 'specialist';
+export const AUDIENCES: readonly Audience[] = ['school', 'pop-culture', 'specialist'];
 
 export interface IndexMeta {
   format: typeof INDEX_FORMAT;
@@ -25,6 +31,9 @@ export interface IndexedQuestion {
   percentCorrect: number;
   /** Topic whose board pool this question belongs to, if its tag agrees with its embedding. */
   boardTopic?: string;
+  /** Decade the knowledge belongs to (e.g. 2010); absent for timeless or unlabeled questions. */
+  era?: number;
+  audience?: Audience;
 }
 
 export interface SearchOptions {
@@ -114,8 +123,9 @@ export class TopicIndex {
     const answerTypes = data.answerTypes;
     const seen = new Set<string>();
     const questions = data.questions.map((row): IndexedQuestion => {
-      if (!Array.isArray(row) || row.length !== 10) throw new InvalidIndexError('Invalid index row');
-      const [id, clue, answer, aliases, sources, topicIndexes, answerTypeIndex, band, percentCorrect, boardTopicIndex] = row;
+      if (!Array.isArray(row) || (row.length !== 10 && row.length !== 12)) throw new InvalidIndexError('Invalid index row');
+      const [id, clue, answer, aliases, sources, topicIndexes, answerTypeIndex, band, percentCorrect, boardTopicIndex,
+        era = 0, audienceIndex = -1] = row;
       if (!isText(clue) || !isText(answer) || id !== questionFingerprint(clue, answer) || seen.has(id) ||
           !Array.isArray(aliases) || !aliases.every(isText) || !Array.isArray(sources) || !sources.length ||
           !Array.isArray(topicIndexes) || !topicIndexes.length ||
@@ -123,7 +133,9 @@ export class TopicIndex {
           !Number.isInteger(answerTypeIndex) || answerTypeIndex < 0 || answerTypeIndex >= answerTypes.length ||
           !Number.isInteger(band) || band < 1 || band > 5 ||
           !Number.isInteger(percentCorrect) || percentCorrect < 0 || percentCorrect > 100 ||
-          !Number.isInteger(boardTopicIndex) || boardTopicIndex < -1 || boardTopicIndex >= topics.length) {
+          !Number.isInteger(boardTopicIndex) || boardTopicIndex < -1 || boardTopicIndex >= topics.length ||
+          !Number.isInteger(era) || (era !== 0 && (era < 1000 || era > 2100 || era % 10 !== 0)) ||
+          !Number.isInteger(audienceIndex) || audienceIndex < -1 || audienceIndex >= AUDIENCES.length) {
         throw new InvalidIndexError('Invalid index row');
       }
       seen.add(id);
@@ -134,6 +146,8 @@ export class TopicIndex {
         value: QUESTION_VALUES[band - 1],
         percentCorrect,
         ...(boardTopicIndex >= 0 ? { boardTopic: topics[boardTopicIndex] } : {}),
+        ...(era ? { era } : {}),
+        ...(audienceIndex >= 0 ? { audience: AUDIENCES[audienceIndex] } : {}),
       };
     });
     const vectors = new Int8Array(vectorBytes.buffer, vectorBytes.byteOffset, vectorBytes.byteLength);
@@ -143,6 +157,18 @@ export class TopicIndex {
   get(id: string): IndexedQuestion | undefined {
     const index = this.byId.get(id);
     return index === undefined ? undefined : this.questions[index];
+  }
+
+  /** Cosine similarity of two indexed questions' embeddings, or 0 when either is unknown. */
+  similarity(a: string, b: string): number {
+    const first = this.byId.get(a);
+    const second = this.byId.get(b);
+    if (first === undefined || second === undefined) return 0;
+    let dot = 0;
+    for (let d = 0; d < EMBEDDING_DIMENSIONS; d++) {
+      dot += this.vectors[first * EMBEDDING_DIMENSIONS + d] * this.vectors[second * EMBEDDING_DIMENSIONS + d];
+    }
+    return dot / (127 * 127);
   }
 
   /** Questions whose verified primary topic is `topic`. */

@@ -1,4 +1,6 @@
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
+import { decideAnswer } from '../question-bank/decisions';
+import { DecisionModel } from '../question-bank/jev';
 import { matchesAnswer } from './answers';
 
 export interface JudgeQuestion {
@@ -42,6 +44,19 @@ export function bedrockAnswerModel(
       inferenceConfig: { maxTokens: 10, temperature: 0 },
     }), { abortSignal: AbortSignal.timeout(timeoutMs) });
     return parseVerdict((response.output?.message?.content ?? []).map(part => part.text ?? '').join(''));
+  };
+}
+
+/** Jev judges first; the text model answers only when the Jev call fails. */
+export function jevAnswerModel(jev: DecisionModel, fallback?: AnswerModel, timeoutMs = 1500): AnswerModel {
+  return async (question, submitted) => {
+    try {
+      return await decideAnswer(jev, question, submitted, timeoutMs);
+    } catch (error) {
+      if (!fallback) throw error;
+      console.warn('Jev answer judge failed; using the text model', { error: error instanceof Error ? error.message : error });
+      return fallback(question, submitted);
+    }
   };
 }
 

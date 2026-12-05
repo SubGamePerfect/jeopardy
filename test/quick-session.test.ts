@@ -53,11 +53,27 @@ describe('quick game session clock and events', () => {
     const wrong = transitionQuickSession('ABCD', session, { type: 'answer', playerId: 'one', answer: 'incorrect' }, 1003, timing, random);
     expect(wrong.events.map(event => event.type)).toEqual(['answer_incorrect', 'scores_updated']);
     expect(JSON.stringify(wrong.events)).not.toContain('Secret');
-    session = transitionQuickSession('ABCD', wrong.session, { type: 'buzz', playerId: 'two' }, 1004, timing, random).session;
-    const right = transitionQuickSession('ABCD', session, { type: 'answer', playerId: 'two', answer: 'Secret 0 100' }, 1005, timing, random);
+    expect(wrong.session.interlude).toEqual({ outcome: 'incorrect', next: 'steal', value: 100, until: 4003,
+      playerId: 'one', playerName: 'One', scoreDelta: -100 });
+    expect(() => transitionQuickSession('ABCD', wrong.session, { type: 'buzz', playerId: 'two' }, 4002, timing, random))
+      .toThrow('Wait for the next clue');
+    session = transitionQuickSession('ABCD', wrong.session, { type: 'buzz', playerId: 'two' }, 4003, timing, random).session;
+    expect(session.interlude).toBeUndefined();
+    const right = transitionQuickSession('ABCD', session, { type: 'answer', playerId: 'two', answer: 'Secret 0 100' }, 4004, timing, random);
     expect(right.events.map(event => event.type)).toEqual(['answer_correct', 'answer_revealed', 'scores_updated', 'chooser_selected']);
     expect(right.events.map(event => event.sequence)).toEqual([7, 8, 9, 10]);
-    expect(right.session.deadline).toBe(1105);
+    expect(right.session.interlude).toMatchObject({ outcome: 'correct', next: 'board', answer: 'Secret 0 100', until: 8004, scoreDelta: 100 });
+    expect(right.session.deadline).toBe(8104);
+  });
+
+  test('reveals the answer after an unanswered clue and keeps the moment across a reconnect', () => {
+    let session = newQuickSession(startQuickGame(board, players, random), 1000, timing);
+    session = transitionQuickSession('ABCD', session, { type: 'select', playerId: 'one', categorySlug: 'c0', value: 100 }, 1001, timing, random).session;
+    const expired = transitionQuickSession('ABCD', session, { type: 'expire' }, 1201, timing, random);
+    expect(expired.session.interlude).toEqual({ outcome: 'unanswered', next: 'board', value: 100, until: 5701, answer: 'Secret 0 100' });
+    expect(expired.session.deadline).toBe(5801);
+    const back = transitionQuickSession('ABCD', expired.session, { type: 'reconnect', playerId: 'two' }, 1300, timing, random);
+    expect(back.session.interlude).toEqual(expired.session.interlude);
   });
 
   test('includes a question revision on clue events when available without revealing answers', () => {
@@ -126,11 +142,12 @@ describe('quick game session clock and events', () => {
     session = transitionQuickSession('ABCD', session, { type: 'buzz', playerId: 'one' }, 1002, timing, random).session;
     const wrong = transitionQuickSession('ABCD', session, { type: 'answer', playerId: 'one', answer: 'nope' }, 1003, timing, random);
     expect(wrong.session.game.phase).toBe('buzzing');
-    expect(wrong.session.deadline).toBe(1053);
+    expect(wrong.session.deadline).toBe(4053);
     expect(wrong.session.game.players.map(player => player.score)).toEqual([0, 0]);
     expect(wrong.session.timing).toEqual(custom);
-    session = transitionQuickSession('ABCD', wrong.session, { type: 'buzz', playerId: 'two' }, 1004, timing, random).session;
-    const expired = transitionQuickSession('ABCD', session, { type: 'expire' }, 1304, timing, random);
+    expect(wrong.session.interlude).toMatchObject({ scoreDelta: 0 });
+    session = transitionQuickSession('ABCD', wrong.session, { type: 'buzz', playerId: 'two' }, 4004, timing, random).session;
+    const expired = transitionQuickSession('ABCD', session, { type: 'expire' }, 4304, timing, random);
     expect(expired.session.game.players.map(player => player.score)).toEqual([0, 0]);
   });
 });
