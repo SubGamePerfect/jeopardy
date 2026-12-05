@@ -6,6 +6,7 @@ import { transitionQuickSession } from '../lambda/game/quick-session';
 import { capabilityDigest, newRoomCapability } from '../lambda/game/room-capability';
 import { createQuestionRecord } from '../lambda/question-bank/records';
 import { QUESTION_VALUES } from '../lambda/question-bank/selection';
+import { savedBoardCategories } from '../lambda/game/saved-board';
 
 const mockSend = jest.fn();
 jest.mock('@aws-sdk/lib-dynamodb', () => {
@@ -147,5 +148,46 @@ describe('quick start orchestration', () => {
     expect(session.game.phase).toBe('ended');
     expect(session.game.usedQuestionIds).toHaveLength(25);
     expect(session.game.players[0].score).toBe(7500);
+  });
+
+  test.each([1, 6])('plays a saved %i-category board unchanged without querying the bank', async count => {
+    const savedBoard = savedBoardCategories('my-set', Array.from({ length: count }, (_, i) => ({
+      name: `Saved ${i}`, slug: `saved-${i}`,
+      questions: QUESTION_VALUES.map(value => ({ value, clue: `Saved clue ${i} ${value}`, answer: `Saved answer ${i} ${value}` })),
+    })));
+    mockSend.mockImplementation(async command => {
+      if (command instanceof GetCommand) return { Item: { ...room, quickSetId: 'my-set', quickBoard: savedBoard,
+        quickSettings: { buzzSeconds: 30, answerSeconds: 40, stealSeconds: 15, wrongAnswerPenalty: false } } };
+      if (command instanceof QueryCommand) return { Items: [{
+        playerId: 'player', name: 'Player', historyId: `BROWSER#${'a'.repeat(64)}`, ttl: room.ttl, connectionId: 'conn',
+      }] };
+      if (command instanceof TransactWriteCommand) return {};
+      throw new Error('Unexpected request');
+    });
+    const noBank = { categories: jest.fn().mockRejectedValue(new Error('Bank must not be queried')),
+      candidates: jest.fn().mockRejectedValue(new Error('Bank must not be queried')) };
+    const result = await startQuickLobby(db, 'games', 'bank', noBank, 'ABCD', display, timing, () => 1000, () => 0);
+    expect(result.session.game.board).toEqual(savedBoard);
+    expect(noBank.categories).not.toHaveBeenCalled();
+    expect(result.session.questionSource).toBe('set');
+    expect(result.session.timing).toMatchObject({ buzzMs: 30000, answerMs: 40000, stealMs: 15000 });
+    expect(result.session.wrongAnswerPenalty).toBe(false);
+    const writes = mockSend.mock.calls.find(([command]) => command instanceof TransactWriteCommand)?.[0].input.TransactItems;
+    expect(writes).toHaveLength(3);
+    expect(writes[0].Update.UpdateExpression).toContain('REMOVE quickBoard');
+    let session = result.session;
+    let now = 1001;
+    for (const category of savedBoard) {
+      for (const question of category.questions) {
+        expect(session.game.phase).not.toBe('ended');
+        session = transitionQuickSession('ABCD', session, { type: 'select', playerId: 'player', categorySlug: category.slug, value: question.value }, now++, timing, () => 0).session;
+        expect(JSON.stringify(quickGamePublicState(session.game))).not.toContain('Saved answer');
+        session = transitionQuickSession('ABCD', session, { type: 'buzz', playerId: 'player' }, now++, timing, () => 0).session;
+        session = transitionQuickSession('ABCD', session, { type: 'answer', playerId: 'player', answer: question.answer }, now++, timing, () => 0).session;
+      }
+    }
+    expect(session.game.phase).toBe('ended');
+    expect(session.game.usedQuestionIds).toHaveLength(count * 5);
+    expect(session.game.players[0].score).toBe(count * 1500);
   });
 });

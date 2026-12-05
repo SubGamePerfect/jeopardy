@@ -1,9 +1,13 @@
-import { APIGatewayProxyEventV2 } from 'aws-lambda';
+import { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { newRoomCapability } from '../lambda/game/room-capability';
 
 const limit = jest.fn();
 const reserve = jest.fn();
 const join = jest.fn();
+const readSaved = jest.fn();
+jest.mock('../lambda/game/saved-board', () => ({
+  ...jest.requireActual('../lambda/game/saved-board'), readOwnedSavedBoard: readSaved,
+}));
 jest.mock('../lambda/game/quick-rate-limit', () => ({ consumeQuickRateLimit: limit }));
 jest.mock('../lambda/game/quick-room', () => ({ reserveQuickRoom: reserve }));
 jest.mock('../lambda/game/quick-lobby', () => {
@@ -12,6 +16,7 @@ jest.mock('../lambda/game/quick-lobby', () => {
 });
 import { handler } from '../lambda/game/quick-http';
 import { NOT_QUICK_ROOM, QuickLobbyError } from '../lambda/game/quick-lobby';
+import { SavedBoardError } from '../lambda/game/saved-board';
 
 const capability = newRoomCapability();
 function event(routeKey: string, body: unknown): APIGatewayProxyEventV2 {
@@ -31,6 +36,7 @@ describe('quick room HTTP boundary', () => {
     limit.mockReset().mockResolvedValue(true);
     reserve.mockReset().mockResolvedValue({ roomCode: 'ABCD', ttl: 5000 });
     join.mockReset().mockResolvedValue({ id: 'p1', name: 'Ada' });
+    readSaved.mockReset();
   });
 
   test('creates an idempotent room with a caller-provided capability without returning it', async () => {
@@ -82,5 +88,24 @@ describe('quick room HTTP boundary', () => {
     expect(await handler(event('POST /quick/rooms/{roomCode}/players', {
       playerCapability: capability, browserIdentity: newRoomCapability(), name: 'Ada',
     }))).toMatchObject({ statusCode: 404, body: JSON.stringify({ message: NOT_QUICK_ROOM }) });
+  });
+
+  test('requires sign-in and an owned complete set, and only snapshots server-side questions', async () => {
+    const request = event('POST /sets/{setId}/host-for-me', {
+      displayCapability: capability, board: [{ answer: 'forged' }],
+    }) as APIGatewayProxyEventV2WithJWTAuthorizer;
+    request.pathParameters = { setId: 'my-set' };
+    expect(await handler(request)).toMatchObject({ statusCode: 401 });
+    expect(readSaved).not.toHaveBeenCalled();
+    request.requestContext.authorizer = { principalId: 'owner', integrationLatency: 0, jwt: { claims: { sub: 'owner' }, scopes: [] } };
+    readSaved.mockRejectedValueOnce(new SavedBoardError('Set not found.', 404));
+    expect(await handler(request)).toMatchObject({ statusCode: 404 });
+    expect(reserve).not.toHaveBeenCalled();
+    const saved = { source: { setId: 'my-set', title: 'My board', board: [] }, tableName: 'sets', userId: 'owner', categoryRevision: 2 };
+    readSaved.mockResolvedValueOnce(saved);
+    expect(await handler(request)).toMatchObject({ statusCode: 201 });
+    expect(readSaved.mock.calls[0].slice(2)).toEqual(['owner', 'my-set']);
+    expect(reserve.mock.calls[0][6]).toBe(saved);
+    expect(JSON.stringify(reserve.mock.calls[0].slice(1))).not.toContain('forged');
   });
 });

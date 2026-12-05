@@ -14,12 +14,13 @@ export interface QuickSession {
   /** Per-room timing chosen at setup; falls back to the caller's default timing when absent. */
   timing?: Timing;
   wrongAnswerPenalty?: boolean;
+  questionSource?: 'set';
 }
 
 export type QuickAction =
   | { type: 'select'; playerId: string; categorySlug: string; value: QuestionValue }
   | { type: 'buzz'; playerId: string }
-  | { type: 'answer'; playerId: string; answer: string }
+  | { type: 'answer'; playerId: string; answer: string; verdict?: boolean }
   | { type: 'disconnect'; playerId: string }
   | { type: 'reconnect'; playerId: string }
   | { type: 'expire' };
@@ -121,7 +122,8 @@ export function transitionQuickSession(
       break;
     case 'answer': {
       const active = clue(game);
-      const result = submitQuickAnswer(game, action.playerId, action.answer, { random, wrongAnswerPenalty });
+      const result = submitQuickAnswer(game, action.playerId, action.answer,
+        { random, wrongAnswerPenalty, verdict: action.verdict });
       game = result.game;
       events.push(result.correct
         ? { type: 'answer_correct', clue: active, playerName: playerName(game, action.playerId), answer: game.revealedAnswer! }

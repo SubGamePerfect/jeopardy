@@ -94,6 +94,9 @@ export default function App() {
         <Route path="/play" element={<Play />} />
         <Route path="/tv" element={<TV />} />
         {QUICK_GAME_ENABLED && <Route path="/quick" element={<QuickSetup />} />}
+        {QUICK_GAME_ENABLED && (
+          <Route path="/sets/:setId/host-for-me" element={<RequireAuth><QuickSetup /></RequireAuth>} />
+        )}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

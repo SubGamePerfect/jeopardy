@@ -1,7 +1,8 @@
 import { randomInt } from 'crypto';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
-import { quickGamePublicState } from './quick-game';
+import { activeQuestion, quickGamePublicState } from './quick-game';
+import { AnswerModel, judgeAnswer } from './answer-judge';
 import { persistQuickTransition } from './quick-persistence';
 import { QuickAction, QuickSession, Timing, transitionQuickSession } from './quick-session';
 import { retryQuickConflict } from './quick-retry';
@@ -21,9 +22,11 @@ export async function applyQuickPlayerAction(
   timing: Timing,
   clock: () => number = Date.now,
   random: (upperExclusive: number) => number = randomInt,
+  answerModel?: AnswerModel,
 ) {
+  const verdicts = new Map<string, boolean>();
   return retryQuickConflict(() => applyQuickPlayerActionOnce(
-    ddb, gamesTable, bankTable, roomCode, connectionId, action, timing, clock, random,
+    ddb, gamesTable, bankTable, roomCode, connectionId, action, timing, clock, random, answerModel, verdicts,
   ));
 }
 
@@ -37,6 +40,8 @@ async function applyQuickPlayerActionOnce(
   timing: Timing,
   clock: () => number,
   random: (upperExclusive: number) => number,
+  answerModel: AnswerModel | undefined,
+  verdicts: Map<string, boolean>,
 ) {
   if (!gamesTable || !bankTable || !/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/.test(roomCode) ||
       typeof connectionId !== 'string' || !connectionId || connectionId.length > 128 ||
@@ -76,7 +81,12 @@ async function applyQuickPlayerActionOnce(
     throw new Error('Player authorization required');
   }
   const session: QuickSession = room.quickSession;
-  const playerAction: QuickAction = { ...action, playerId: player.playerId };
+  let playerAction: QuickAction = { ...action, playerId: player.playerId };
+  if (action.type === 'answer' && session.game.phase === 'answering' && session.game.buzzedPlayerId === player.playerId) {
+    const question = activeQuestion(session.game);
+    if (!verdicts.has(question.id)) verdicts.set(question.id, await judgeAnswer(question, action.answer, answerModel));
+    playerAction = { ...playerAction, type: 'answer', answer: action.answer, verdict: verdicts.get(question.id) };
+  }
   const result = transitionQuickSession(roomCode, session, playerAction, now, timing, random);
   await persistQuickTransition(ddb, gamesTable, bankTable, roomCode, session.revision,
     result.session, result.events, room.ttl, room.quickHistoryIds, now,

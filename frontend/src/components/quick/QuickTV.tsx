@@ -56,7 +56,7 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
   const activeCategory = game?.active ? game.board.find((category) => category.slug === game.active?.categorySlug) : undefined;
 
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-navy">
+    <div className={cn("h-screen overflow-hidden flex flex-col bg-navy", !game && "pt-16")}>
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className="absolute -top-24 -left-24 w-[500px] h-[500px] bg-secondary/5 rounded-full blur-[120px]" />
         <div className="absolute top-1/3 -right-32 w-[400px] h-[400px] bg-tertiary/5 rounded-full blur-[100px]" />
@@ -71,15 +71,17 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
         </div>
       )}
 
-      <header className="relative z-10 shrink-0 flex items-center justify-between px-6 py-3">
-        <div className="bg-[#22103a] border border-outline-variant/20 px-4 py-1.5 rounded-full flex items-center gap-2">
-          <span className="text-[10px] font-bold text-secondary tracking-widest uppercase">ROOM</span>
-          <span className="font-display font-black text-sm text-gold tracking-widest">{roomCode}</span>
-        </div>
-        <span className="font-display font-black italic text-gold text-xl uppercase tracking-tight drop-shadow-glow">
-          JEOPARDY!
-        </span>
-      </header>
+      {game && (
+        <header className="relative z-10 shrink-0 flex items-center justify-between px-6 py-3">
+          <div className="bg-[#22103a] border border-outline-variant/20 px-4 py-1.5 rounded-full flex items-center gap-2">
+            <span className="text-[10px] font-bold text-secondary tracking-widest uppercase">ROOM</span>
+            <span className="font-display font-black text-sm text-gold tracking-widest">{roomCode}</span>
+          </div>
+          <span className="font-display font-black italic text-gold text-xl uppercase tracking-tight drop-shadow-glow">
+            JEOPARDY!
+          </span>
+        </header>
+      )}
 
       {(error || notice) && (
         <div
@@ -126,7 +128,7 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
           {starting ? (
             <div className="flex items-center gap-3 text-secondary font-display font-bold uppercase tracking-widest">
               <Sparkles className="w-5 h-5 animate-pulse" />
-              Generating your board…
+              {credentials.boardTitle ? "Starting your board…" : "Generating your board…"}
             </div>
           ) : (
             <Button

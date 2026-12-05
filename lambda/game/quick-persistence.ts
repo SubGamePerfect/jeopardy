@@ -24,7 +24,8 @@ export async function persistQuickStart(
   displayConnectionId?: string,
 ): Promise<void> {
   const { session, events, bankVersion } = prepared;
-  if (!gamesTable || !bankTable || !roomCode || !bankVersion ||
+  const saved = session.questionSource === 'set';
+  if (!gamesTable || !bankTable || !roomCode || (saved ? bankVersion !== null : !bankVersion) ||
       !Number.isSafeInteger(lobbyRevision) || lobbyRevision < 0 ||
       !Number.isSafeInteger(ttl) || ttl <= 0 || !Number.isSafeInteger(now) || now < 0 ||
       ttl <= Math.floor(now / 1000) ||
@@ -47,7 +48,8 @@ export async function persistQuickStart(
         Update: {
           TableName: gamesTable,
           Key: { PK: `ROOM#${roomCode}`, SK: 'META' },
-          UpdateExpression: 'SET #status = :active, quickSession = :session, quickRevision = :zero, quickHistoryIds = :history, quickRepeatedParticipantHistory = :repeated, quickBankVersion = :bankVersion',
+          UpdateExpression: 'SET #status = :active, quickSession = :session, quickRevision = :zero, quickHistoryIds = :history, quickRepeatedParticipantHistory = :repeated, quickBankVersion = :bankVersion' +
+            (saved ? ' REMOVE quickBoard' : ''),
           ConditionExpression: '#mode = :mode AND #status = :lobby AND lobbyRevision = :revision AND #ttl = :ttl AND #ttl > :now' +
             (displayConnectionId === undefined ? '' : ' AND quickDisplayConnectionId = :display'),
           ExpressionAttributeNames: { '#ttl': 'ttl', '#mode': 'mode', '#status': 'status' },
@@ -59,9 +61,9 @@ export async function persistQuickStart(
           },
         },
       },
-      {
+      ...(bankVersion === null ? [] : [{
         ConditionCheck: activeBankConditionCheck(bankTable, bankVersion),
-      },
+      }]),
       ...events.map(event => ({
         Put: {
           TableName: gamesTable,
@@ -118,7 +120,7 @@ export async function persistQuickTransition(
       throw new Error('Question exposure does not match the transition');
     }
   }
-  const usageKeys = exposure ? ['GLOBAL', ...historyIds.map(id => `USER#${id}`)] : [];
+  const usageKeys = exposure && next.questionSource !== 'set' ? ['GLOBAL', ...historyIds.map(id => `USER#${id}`)] : [];
   const presenceWrites = binding ? quickConnectionWrites(tableName, roomCode, ttl, next, binding) : [];
   if (events.length + usageKeys.length + presenceWrites.length + 1 > 100) throw new Error('Too many quick game writes');
   await ddb.send(new TransactWriteCommand({
