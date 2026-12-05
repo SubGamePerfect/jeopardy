@@ -252,7 +252,8 @@ export class JeopardyStack extends cdk.Stack {
     const wsMsgHandler = new lambdaNodejs.NodejsFunction(this, 'WsMsgHandler', {
       ...commonLambdaProps,
       environment: { ...commonLambdaProps.environment, QUICK_GAME_ENABLED: String(quickGameEnabled),
-        QUESTION_BANK_TABLE: questionBankTable.tableName, INDEX_BUCKET: indexBucket.bucketName },
+        QUESTION_BANK_TABLE: questionBankTable.tableName, INDEX_BUCKET: indexBucket.bucketName,
+        ...(quickGameEnabled ? { ANSWER_JUDGE_MODEL_ID: textModelId } : {}) },
       // Quick games load the in-memory topic index to build boards.
       ...(quickGameEnabled ? { memorySize: 1769 } : {}),
       entry: path.join(__dirname, '../lambda/websocket/message.ts'),
@@ -266,6 +267,14 @@ export class JeopardyStack extends cdk.Stack {
       questionBankTable.grantReadWriteData(wsDisconnectHandler);
       questionBankTable.grantReadWriteData(wsMsgHandler);
       indexBucket.grantRead(wsMsgHandler, 'topic-index/*');
+      // AI fallback for answers the deterministic matcher rejects.
+      wsMsgHandler.addToRolePolicy(new iam.PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: [
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${textModelId}`,
+          `arn:aws:bedrock:*::foundation-model/${textModelId.replace(/^us\./, '')}`,
+        ],
+      }));
     }
 
     const deadlineFailures = new sqs.Queue(this, 'QuickDeadlineFailures', {
@@ -343,10 +352,15 @@ export class JeopardyStack extends cdk.Stack {
         ...commonLambdaProps, entry: path.join(__dirname, '../lambda/game/quick-http.ts'), handler: 'handler',
       });
       gamesTable.grantReadWriteData(quickHttpHandler);
+      setsTable.grantReadData(quickHttpHandler);
       const quickHttpIntegration = new HttpLambdaIntegration('QuickHttpIntegration', quickHttpHandler);
       for (const route of ['/quick/rooms', '/quick/rooms/{roomCode}/players']) {
         httpApi.addRoutes({ path: route, methods: [HttpMethod.POST], integration: quickHttpIntegration });
       }
+      httpApi.addRoutes({
+        path: '/sets/{setId}/host-for-me', methods: [HttpMethod.POST],
+        integration: quickHttpIntegration, authorizer: cognitoAuthorizer,
+      });
     }
 
     // Sets CRUD routes (all require auth)

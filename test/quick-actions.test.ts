@@ -3,7 +3,7 @@ import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-s
 import { createQuestionRecord } from '../lambda/question-bank/records';
 import { QUESTION_VALUES } from '../lambda/question-bank/selection';
 import { applyQuickPlayerAction } from '../lambda/game/quick-actions';
-import { QuickCategory, startQuickGame } from '../lambda/game/quick-game';
+import { buzzQuickGame, QuickCategory, selectQuickQuestion, startQuickGame } from '../lambda/game/quick-game';
 import { newQuickSession } from '../lambda/game/quick-session';
 
 const mockSend = jest.fn();
@@ -60,6 +60,23 @@ describe('authenticated quick-game actions', () => {
     const transaction = mockSend.mock.calls.find(([command]) => command instanceof TransactWriteCommand)?.[0];
     expect(transaction.input.TransactItems.some((item: { ConditionCheck?: { ConditionExpression?: string } }) =>
       item.ConditionCheck?.ConditionExpression?.includes('connectionId = :conn'))).toBe(true);
+  });
+
+  test('uses the AI judge for answers the matcher rejects', async () => {
+    const game = buzzQuickGame(selectQuickQuestion(initial.game, 'one', 'c0', 100), 'one');
+    const answering = { ...room, quickSession: { ...initial, game, deadline: 5000 } };
+    mockSend.mockImplementation(async command => {
+      if (command instanceof GetCommand && command.input.Key?.SK === 'META') return { Item: answering };
+      if (command instanceof GetCommand && command.input.Key?.SK === 'QUICK_CONN#conn') return { Item: { playerKey, ttl: 5000 } };
+      if (command instanceof GetCommand) return { Item: { playerId: 'one', ttl: 5000, connectionId: 'conn' } };
+      return {};
+    });
+    const model = jest.fn().mockResolvedValue(true);
+    const result = await applyQuickPlayerAction(db, 'games', 'bank', 'ABCD', 'conn',
+      { type: 'answer', answer: 'S0-100' }, timing, () => 1001, () => 0, model);
+    expect(model).toHaveBeenCalledWith(expect.objectContaining({ answer: 'Secret 0 100' }), 'S0-100');
+    expect(result.events.map(event => event.type)).toContain('answer_correct');
+    expect(result.state.players[0].score).toBe(100);
   });
 
   test('rejects unknown player, expired action, and a failed transaction', async () => {

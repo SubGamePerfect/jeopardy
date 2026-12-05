@@ -1,9 +1,12 @@
 import { randomInt } from 'crypto';
+import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 import { S3IndexStore, TopicBank } from '../question-bank/topic-bank';
 import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
 import { applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
+import { AnswerModel, bedrockAnswerModel } from './answer-judge';
+import { cachingAnswerModel } from './answer-cache';
 import { lookupQuickConnection } from './quick-connections';
 import { quickGamePublicState } from './quick-game';
 import { readQuickLobbyView } from './quick-lobby-view';
@@ -15,6 +18,14 @@ let cachedBank: TopicBank | undefined;
 function topicBank(ddb: DynamoDBDocumentClient, bankTable: string): TopicBank {
   cachedBank ??= new TopicBank(ddb, bankTable, new S3IndexStore(new S3Client({}), process.env.INDEX_BUCKET!));
   return cachedBank;
+}
+
+let cachedAnswerModel: AnswerModel | undefined;
+function answerModel(ddb: DynamoDBDocumentClient, bankTable: string): AnswerModel | undefined {
+  const modelId = process.env.ANSWER_JUDGE_MODEL_ID;
+  if (!modelId) return undefined;
+  cachedAnswerModel ??= cachingAnswerModel(ddb, bankTable, bedrockAnswerModel(new BedrockRuntimeClient({}), modelId), modelId);
+  return cachedAnswerModel;
 }
 
 function isValue(value: unknown): value is QuestionValue {
@@ -77,6 +88,7 @@ export async function handleQuickTransportMessage(
   } else {
     throw new Error('Invalid quick game action');
   }
-  const result = await applyQuickPlayerAction(ddb, gamesTable, bankTable, roomCode, connectionId, action, QUICK_TIMING, clock);
+  const result = await applyQuickPlayerAction(ddb, gamesTable, bankTable, roomCode, connectionId, action, QUICK_TIMING, clock,
+    randomInt, action.type === 'answer' ? answerModel(ddb, bankTable) : undefined);
   return { action: 'QUICK_ACTION_APPLIED', payload: { revision: result.revision } };
 }

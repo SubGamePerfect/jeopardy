@@ -14,7 +14,7 @@ export type QuickBank = BoardBank;
 export interface PreparedQuickGame {
   session: QuickSession;
   events: GameEvent[];
-  bankVersion: string;
+  bankVersion: string | null;
   questionIds: string[];
   historyIds: string[];
   repeatedParticipantHistory: boolean;

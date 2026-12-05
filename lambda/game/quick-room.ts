@@ -2,6 +2,7 @@ import { randomInt } from 'crypto';
 import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { capabilityDigest, verifyRoomCapability } from './room-capability';
 import { QuickSettings } from './quick-settings';
+import { OwnedSavedBoard, SavedBoardError } from './saved-board';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_LIFETIME_SECONDS = 24 * 60 * 60;
@@ -19,6 +20,7 @@ export async function reserveQuickRoom(
   now: number,
   codeGenerator: () => string = randomRoomCode,
   settings?: QuickSettings,
+  saved?: OwnedSavedBoard,
 ): Promise<{ roomCode: string; ttl: number }> {
   if (!tableName || !/^[A-Za-z0-9_-]{43}$/.test(displayCapability) ||
       !Number.isSafeInteger(now) || now < 0) {
@@ -43,6 +45,9 @@ export async function reserveQuickRoom(
         !verifyRoomCapability(displayCapability, room.Item.displayCapabilityHash)) {
       throw new Error('Quick room request does not match an active reservation');
     }
+    if (room.Item.quickSetId !== saved?.source.setId) {
+      throw new SavedBoardError('This room request belongs to a different board.', 409);
+    }
     return { roomCode, ttl: existingTtl };
   };
   const prior = await existingRoom();
@@ -59,6 +64,7 @@ export async function reserveQuickRoom(
               PK: `ROOM#${roomCode}`, SK: 'META', roomCode, mode: 'quick', status: 'lobby',
               displayCapabilityHash: digest, lobbyRevision: 0, playerCount: 0, ttl,
               ...(settings ? { quickSettings: settings } : {}),
+              ...(saved ? { quickSetId: saved.source.setId, quickBoardTitle: saved.source.title, quickBoard: saved.source.board } : {}),
             },
             ConditionExpression: 'attribute_not_exists(PK)',
           } },
@@ -66,6 +72,15 @@ export async function reserveQuickRoom(
             TableName: tableName, Item: { ...requestKey, roomCode, ttl },
             ConditionExpression: 'attribute_not_exists(PK)',
           } },
+          ...(saved ? [{ ConditionCheck: {
+            TableName: saved.tableName,
+            Key: { PK: `USER#${saved.userId}`, SK: `SET#${saved.source.setId}` },
+            ConditionExpression: 'attribute_exists(PK) AND ' +
+              (saved.categoryRevision === undefined ? 'attribute_not_exists(categoryRevision)' : 'categoryRevision = :revision'),
+            ...(saved.categoryRevision === undefined ? {} : {
+              ExpressionAttributeValues: { ':revision': saved.categoryRevision },
+            }),
+          } }] : []),
         ],
       }));
       return { roomCode, ttl };
@@ -74,6 +89,9 @@ export async function reserveQuickRoom(
       const request = await existingRoom();
       if (request) return request;
       const reasons = 'CancellationReasons' in error ? error.CancellationReasons : undefined;
+      if (saved && Array.isArray(reasons) && reasons[2]?.Code === 'ConditionalCheckFailed') {
+        throw new SavedBoardError('The set changed. Refresh and try again.', 409);
+      }
       if (!Array.isArray(reasons) || reasons[0]?.Code !== 'ConditionalCheckFailed' ||
           (reasons[1]?.Code !== undefined && reasons[1].Code !== 'None')) {
         throw error;

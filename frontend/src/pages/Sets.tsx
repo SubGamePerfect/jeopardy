@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiFetch } from "../api";
+import { QUICK_GAME_ENABLED } from "../amplify-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -21,6 +22,7 @@ import {
   Loader2,
   CheckCircle2,
   AlertCircle,
+  Sparkles,
 } from "lucide-react";
 
 interface SetMeta {
@@ -252,6 +254,19 @@ export default function Sets() {
                     )}
                   </Button>
                 </div>
+                {QUICK_GAME_ENABLED && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full gap-1.5 border-secondary/30 text-secondary hover:bg-secondary/10"
+                    disabled={!s.isComplete}
+                    title={!s.isComplete ? "Complete all questions before automatic hosting" : "Play this board with automatic hosting"}
+                    onClick={() => navigate(`/sets/${s.setId}/host-for-me`)}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Host for me
+                  </Button>
+                )}
               </div>
             </div>
           ))}

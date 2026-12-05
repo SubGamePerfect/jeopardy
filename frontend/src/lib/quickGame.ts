@@ -1,4 +1,5 @@
 import { API_URL } from "../amplify-config";
+import { apiFetch } from "../api";
 import type { QuickCredentials } from "../hooks/useQuickGame";
 import type { GameConfig } from "../types";
 
@@ -71,19 +72,26 @@ export function storedDisplayCredentials(roomCode: string): QuickCredentials | n
     const item = parsed as Record<string, unknown>;
     if (item.role !== "display" || item.roomCode !== roomCode ||
         typeof item.capability !== "string" || !TOKEN.test(item.capability)) return null;
-    return { role: "display", roomCode, capability: item.capability };
+    return { role: "display", roomCode, capability: item.capability,
+      ...(typeof item.boardTitle === "string" ? { boardTitle: item.boardTitle } : {}) };
   } catch {
     return null;
   }
 }
 
-export async function createQuickRoom(settings: QuickSettings): Promise<QuickCredentials> {
+export async function createQuickRoom(
+  settings: QuickSettings, savedSet?: { setId: string; title: string },
+): Promise<QuickCredentials> {
   // A fresh capability per setup so each confirmed setup gets its own room and settings.
   const capability = randomToken();
-  const data = await post("/quick/rooms", { displayCapability: capability, settings });
+  const body = { displayCapability: capability, settings };
+  const data: unknown = savedSet
+    ? await apiFetch(`/sets/${encodeURIComponent(savedSet.setId)}/host-for-me`, { method: "POST", body: JSON.stringify(body) })
+    : await post("/quick/rooms", body);
   if (!data || typeof data !== "object" || !("roomCode" in data) ||
       typeof data.roomCode !== "string" || !ROOM_CODE.test(data.roomCode)) throw new Error("Invalid room response.");
-  const credentials = { role: "display" as const, roomCode: data.roomCode, capability };
+  const credentials = { role: "display" as const, roomCode: data.roomCode, capability,
+    ...(savedSet ? { boardTitle: savedSet.title } : {}) };
   sessionStorage.setItem("quick-display-v1", JSON.stringify(credentials));
   return credentials;
 }

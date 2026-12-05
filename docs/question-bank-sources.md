@@ -80,13 +80,16 @@ A random private batch of 20 proposed SearchQA categories contains 100 clues.
 An automated format scan found parentheses in five canonical answers, leading
 articles in 18, and the word "now" in one clue. These are review hints, not
 validated error rates: parentheses and articles may be meaningful, and a
-time-dependent clue need not contain that word. Current automatic judging
-matches only the normalized canonical answer and explicitly accepted aliases;
-normalization equates typographic and straight apostrophes, quotation marks,
-and hyphens, but does not remove punctuation or infer missing names.
-it does not infer a shorter answer from parentheses or drop articles.
-Reviewers should exclude unsuitable clues rather than assume those variants
-will be accepted. None of the sampled assignments has been approved.
+time-dependent clue need not contain that word. Quick Game judging first uses
+a lenient deterministic matcher (punctuation, articles, question phrasing,
+Jr./Sr. suffixes, parenthetical qualifiers and small typos in longer answers).
+Responses it rejects go to a small Bedrock model. Model verdicts are cached in
+the question bank table (`ANSWERMATCH#` items): an acceptance is shared by every
+clue with the same unambiguous (multi-word or long) answer, while rejections
+and short single-word answers are cached for that clue only. Each model call is
+also logged as an `ANSWERJUDGE#<date>` item for alias review and evaluation.
+Reviewers should still exclude unsuitable clues rather than rely on the model.
+None of the sampled assignments has been approved.
 
 Another exploratory check of the seeded source sample found two answer problems.
 TriviaQA record `sfq_3401` spells the answer to an Underground Ernie clue
@@ -332,6 +335,20 @@ the home page opens the same game-settings card (answer, buzz and steal timers,
 wrong-answer penalty; timers cannot be disabled because there is no host to
 advance play). Continuing creates the room with those settings and opens
 `/tv?room=CODE` in the same tab, which shows the lobby and later the board.
+Saved boards also offer **Host for me** in My Sets, alongside manual **Host**.
+This opens `/sets/:setId/host-for-me` with the same automatic-game settings.
+The authenticated `POST /sets/{setId}/host-for-me` endpoint checks ownership
+and snapshots 1–6 complete categories, with all five dollar-value clues and
+answers per category. A transaction checks the set's category revision before
+reserving the room; concurrent edits require a refresh and retry. Later edits
+or deletion of the original set do not change the room's snapshot.
+Saved games reuse Quick Game's TV/player flow, automatic answer checking,
+scoring, reconnects, and deadlines. They end after every saved question has
+been played, rather than assuming 25 questions. They do not generate replacement
+questions, query the question bank, or write bank usage history for saved clues.
+Only the owner needs to sign in to create the room; the owner can then join
+on a phone like any other player. The existing quick-game feature flag also
+gates this option. No new storage tables or workers are required.
 Players join from the home page's normal Join Game; the client tries the quick
 join route first and falls back to the hosted flow when the server answers 404
 for a non-quick room. The TV display's capability lives in that tab's session

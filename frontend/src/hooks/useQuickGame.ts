@@ -7,6 +7,7 @@ export interface QuickCredentials {
   roomCode: string;
   role: "display" | "player";
   capability: string;
+  boardTitle?: string;
 }
 
 export interface QuickState {
