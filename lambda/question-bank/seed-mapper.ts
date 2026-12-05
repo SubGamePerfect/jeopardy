@@ -11,7 +11,7 @@ import { answerKeys, IndexedQuestion, quantize, SearchHit, TopicIndex } from './
 import { QuestionUsage } from './usage-history';
 import { Wikipedia } from './wikipedia';
 
-const PROFILE_VERSION = 'v3';
+const PROFILE_VERSION = 'v4';
 const PROFILE_TTL_SECONDS = 30 * 24 * 3600;
 const SEARCH_LIMIT = 150;
 const FIT_LIMIT = 40;

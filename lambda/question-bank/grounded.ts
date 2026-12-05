@@ -6,7 +6,7 @@ import { questionFingerprint, questionRevision } from './records';
 import { Difficulty, QuestionValue } from './selection';
 import { ArticleSection, Wikipedia } from './wikipedia';
 
-const MAX_PAGES = 4;
+const MAX_PAGES = 5;
 const MAX_PASSAGES = 14;
 const MAX_PASSAGE_CHARS = 1500;
 const MAX_TOTAL_CHARS = 16_000;
@@ -66,16 +66,27 @@ export async function gatherPassages(
   wikipedia: Wikipedia, name: string, profile: SeedProfile, random: () => number = Math.random,
 ): Promise<Passage[]> {
   const titles: string[] = [];
+  const excluded = new Set((profile.exclude ?? []).map(normalized));
   const addTitle = (title: string) => {
-    if (titles.length < MAX_PAGES && !titles.includes(title)) titles.push(title);
+    if (titles.length < MAX_PAGES && !titles.includes(title) && !excluded.has(normalized(title)) &&
+        !/\(disambiguation\)$/i.test(title)) titles.push(title);
   };
   if (profile.entityTitle) addTitle(profile.entityTitle);
   const queries = profile.searchQueries?.length ? profile.searchQueries : [`${name} ${profile.description}`.slice(0, 200)];
-  const searches = await Promise.all(queries.map(query => wikipedia.search(query, 2).catch(() => [])));
-  // Take each query's best page first so every query contributes before any contributes twice.
-  for (let rank = 0; rank < 2; rank++) {
-    for (const results of searches) if (results[rank]) addTitle(results[rank].title);
-  }
+  // Broad subjects ("K Pop") need articles about famous examples (BTS, Blackpink), not only the overview page.
+  const examples = profile.scope === 'subject' ? (profile.include ?? []).slice(0, 3) : [];
+  const [searches, exampleHits] = await Promise.all([
+    Promise.all(queries.map(query => wikipedia.search(query, 2).catch(() => []))),
+    Promise.all(examples.map(example => wikipedia.search(example, 1).catch(() => []))),
+  ]);
+  const exampleTitles = exampleHits.flatMap((results, index) =>
+    results[0] && normalized(results[0].title) === normalized(examples[index]) ? [results[0].title] : []);
+  // The best overview page, then the famous examples (overview pages yield definitional answers such as
+  // "streaming television"), then each other query's best page before any query contributes twice.
+  if (searches[0]?.[0]) addTitle(searches[0][0].title);
+  for (const title of exampleTitles) addTitle(title);
+  for (const results of searches) if (results[0]) addTitle(results[0].title);
+  for (const results of searches) if (results[1]) addTitle(results[1].title);
   if (!titles.length) return [];
   const pages = await Promise.all(titles.map(title => wikipedia.sections(title).catch(() => [] as ArticleSection[])));
   const queues = pages.map(sections => {
@@ -113,12 +124,15 @@ Rules:
 ${QUESTION_RULES}
 - The answer appears in the evidence sentence and does not appear in the clue.
 - Cover different facets: use different passages and different people or works for each question, and never repeat an answer.
+- When the passages cover only a few subjects, vary the kind of answer instead of naming the same subject again: ask for a member, song, album, character, place, company, year or term from the passage.
 - Spread difficulty to match the requested percentCorrect targets. Easy questions use the most famous facts.
-- Prefer famous people, works and events. Skip names that only appear in passing in a list.`;
+- Prefer famous people, works and events. Skip names that only appear in passing in a list, and never build a clue from list membership ("is listed among", "one of the popular platforms").
+- Keep every qualifier from the evidence ("highest-grossing American animated film" must not become "highest-grossing animated film"), copy relationships exactly (sister, not brother), and never mix facts about different subjects into one clue.`;
 
-const VERIFY_SYSTEM = `You are a strict editor fact-checking trivia questions for a party game against evidence sentences.
+const VERIFY_SYSTEM = `You are a strict editor fact-checking trivia questions for a party game against Wikipedia passages.
 Reply true only if all hold:
-- the evidence sentence clearly states the answer to the clue, and the clue does not give the answer away;
+- the passage clearly states the answer to the clue, and the clue does not give the answer away;
+- every detail in the clue (names, relationships, gender, numbers, dates, rankings and qualifiers such as "American", "non-English", "solo", "female", "first") is stated in the passage exactly; a detail that is added, changed or missing a qualifier makes the item false;
 - the question fits the CATEGORY brief: about its MEANING (not a pun or another meaning of a word in the name, not the category's own vocabulary), with the required answer kind and clue format;
 ${QUESTION_RULES}
 - a typical player who chose this category would find it fair and interesting, and it is suitable for a family party.
@@ -133,6 +147,8 @@ interface Draft {
 }
 
 const STALE_CLUE = /\b(as of|currently|to date|so far|most recent|latest|the passage|the article|this text)\b/i;
+// Clues built from a list ("is listed among popular platforms") fit every item on that list.
+const LIST_CLUE = /\b(?:is|was|are|were) (?:listed|mentioned|included|named|cited|noted) (?:among|as one of|in a list|alongside)\b|\bamong (?:the )?(?:popular|many|several|other|various)\b/i;
 
 function screenDrafts(
   reply: unknown, passages: readonly Passage[], forbiddenAnswers: ReadonlySet<string>, name: string, profile: SeedProfile,
@@ -140,6 +156,9 @@ function screenDrafts(
   const singular = (text: string) => text.split(' ').map(word => word.replace(/(?<=[^s])s$/, '')).join(' ');
   const categoryWords = new Set(normalized(name).split(' ').map(singular));
   const restatesCategory = (key: string) => singular(key).split(' ').every(word => categoryWords.has(word));
+  // "Streaming television" from the page of that name, for "Streaming Shows": the category's own concept, not an instance of it.
+  const namesConcept = (key: string, passage: Passage) => profile.scope !== 'entity' && key === normalized(passage.title) &&
+    singular(key).split(' ').some(word => categoryWords.has(word));
   if (!Array.isArray(reply)) throw new ModelResponseError('Invalid generated questions');
   const answers = new Set(forbiddenAnswers);
   const drafts: Draft[] = [];
@@ -155,14 +174,39 @@ function screenDrafts(
     const passage = passages[number - 1];
     const key = normalized(cleanAnswer);
     if (cleanClue.length < 20 || cleanClue.length > 250 || !key || cleanAnswer.length > 60 || answers.has(key) ||
-        normalized(cleanClue).includes(key) || evidence.length < 20 || STALE_CLUE.test(cleanClue) ||
-        restatesCategory(key) || screenQuestion({ clue: cleanClue, answer: cleanAnswer }) ||
+        normalized(cleanClue).includes(key) || evidence.length < 20 || STALE_CLUE.test(cleanClue) || LIST_CLUE.test(cleanClue) ||
+        restatesCategory(key) || namesConcept(key, passage) || screenQuestion({ clue: cleanClue, answer: cleanAnswer }) ||
         !withinTimeRange({ clue: cleanClue, answer: cleanAnswer }, profile.timeConstraint) ||
         !normalized(passage.text).includes(normalized(evidence)) || !normalized(evidence).includes(key)) continue;
     answers.add(key);
     drafts.push({ clue: cleanClue, answer: cleanAnswer, passage, evidence, percentCorrect: Math.round(percentCorrect) });
   }
   return drafts;
+}
+
+/** True when `a`'s clue names `b`'s answer, which would give `b` away on the same board. */
+function cues(a: Draft, b: Draft): boolean {
+  return ` ${normalized(a.clue)} `.includes(` ${normalized(b.answer)} `);
+}
+
+/**
+ * The largest set of drafts that cannot give each other away, picking the draft with the fewest live conflicts
+ * first. Taking drafts in order would keep "Blackpink" and then reject every "This Blackpink song..." clue.
+ */
+function compatibleDrafts(drafts: readonly Draft[]): Draft[] {
+  const conflicts = drafts.map((a, i) => drafts.flatMap((b, j) => i !== j &&
+    (cues(a, b) || cues(b, a) || normalized(a.answer) === normalized(b.answer)) ? [j] : []));
+  const open = new Set(drafts.keys());
+  const chosen: number[] = [];
+  const live = (index: number) => conflicts[index].filter(other => open.has(other)).length;
+  while (open.size) {
+    let best = -1;
+    for (const index of open) if (best < 0 || live(index) < live(best)) best = index;
+    chosen.push(best);
+    open.delete(best);
+    for (const other of conflicts[best]) open.delete(other);
+  }
+  return chosen.sort((a, b) => a - b).map(index => drafts[index]);
 }
 
 /** Maps 30-day pageviews of the answer's article to a rough percent-correct: famous things are easier. */
@@ -181,6 +225,40 @@ async function blendPageviews(wikipedia: Wikipedia, drafts: Draft[]): Promise<vo
     const count = views.get(draft.answer);
     if (count !== undefined) draft.percentCorrect = Math.round(0.6 * draft.percentCorrect + 0.4 * pageviewPercent(count));
   }
+}
+
+const VERDICT_PAIR = /(\d+)[^[\]{}\d]{0,40}?\b(true|false)\b/g;
+
+/**
+ * Reads the verifier's approvals. Nova does not always keep the requested [index, true] shape, so
+ * this also accepts {index, <flag>} objects, bare verdicts in input order, and near-JSON lines.
+ */
+export function approvedDrafts(reply: string, count: number): Set<number> {
+  const approved = new Set<number>();
+  const yes = (value: unknown) => value === true || value === 'true';
+  const add = (index: unknown, verdict: unknown) => {
+    if (Number.isInteger(index) && (index as number) >= 0 && (index as number) < count && yes(verdict)) approved.add(index as number);
+  };
+  let rows: unknown;
+  try {
+    rows = extractJson(reply, '[');
+  } catch (error) {
+    if (!(error instanceof ModelResponseError)) throw error;
+    const start = reply.indexOf('[');
+    for (const [, index, verdict] of reply.slice(Math.max(0, start)).matchAll(VERDICT_PAIR)) add(Number(index), verdict);
+    return approved;
+  }
+  if (!Array.isArray(rows)) return approved;
+  const bare = rows.length === count && rows.every(row => typeof row === 'boolean' || row === 'true' || row === 'false');
+  rows.forEach((row, position) => {
+    if (Array.isArray(row) && row.length === 2) add(row[0], row[1]);
+    else if (row && typeof row === 'object') {
+      const { index, ...rest } = row as Record<string, unknown>;
+      const flags = Object.values(rest).filter(value => typeof value === 'boolean' || value === 'true' || value === 'false');
+      if (flags.length === 1) add(index, flags[0]);
+    } else if (bare) add(position, row);
+  });
+  return approved;
 }
 
 function toQuestion(draft: Draft, value: QuestionValue): GeneratedQuestion {
@@ -207,7 +285,8 @@ export async function generateGroundedQuestions(
   const passages = await gatherPassages(wikipedia, name, profile, options.random);
   if (!passages.length) return { selected: [], reserves: [] };
   const brief = categoryBrief(name, profile);
-  const verified: Draft[] = [];
+  const approvedPool: Draft[] = [];
+  let verified: Draft[] = [];
   const used = new Set((options.forbiddenAnswers ?? []).map(normalized));
   // Ask for extras so the board audit has reserves to swap in.
   const wanted = values.length + 2;
@@ -219,30 +298,30 @@ export async function generateGroundedQuestions(
         ({ number: index + 1, title: passage.title, section: passage.heading, text: passage.text })),
     };
     let drafts: Draft[];
-    let verdictReply: unknown;
+    let verdictReply: string;
     try {
       drafts = screenDrafts(extractJson(await model.converse(WRITE_SYSTEM,
         `${brief}\n\nINPUT:\n${JSON.stringify(request)}\n\nNow output exactly ${count} questions as a JSON array, each with a different answer, ` +
         'drawing on as many different passages as possible.', { maxTokens: 300 * count + 300 }), '['), passages, used, name, profile);
       if (!drafts.length) continue;
-      verdictReply = extractJson(await model.converse(VERIFY_SYSTEM,
-        `${brief}\n\nITEMS:\n${JSON.stringify(drafts.map((draft, index) =>
-          ({ index, clue: draft.clue, answer: draft.answer, evidence: draft.evidence })))}\n\nNow output only the JSON array of verdicts.`,
-      { maxTokens: 12 * drafts.length + 100 }), '[');
+      // The verifier sees each cited passage once, so it can check details beyond the single evidence sentence.
+      const cited = [...new Set(drafts.map(draft => draft.passage))];
+      verdictReply = await model.converse(VERIFY_SYSTEM,
+        `${brief}\n\nPASSAGES:\n${JSON.stringify(cited.map((passage, index) => ({ passage: index + 1, title: passage.title, text: passage.text })))}` +
+        `\n\nITEMS:\n${JSON.stringify(drafts.map((draft, index) =>
+          ({ index, passage: cited.indexOf(draft.passage) + 1, clue: draft.clue, answer: draft.answer, evidence: draft.evidence })))}` +
+        '\n\nNow output only the JSON array of verdicts.',
+      { maxTokens: 24 * drafts.length + 100 });
     } catch (error) {
       if (error instanceof ModelResponseError) continue;
       throw error;
     }
-    const approved = new Set<number>();
-    if (Array.isArray(verdictReply)) {
-      for (const row of verdictReply) {
-        if (Array.isArray(row) && Number.isInteger(row[0]) && row[1] === true) approved.add(row[0] as number);
-      }
-    }
+    const approved = approvedDrafts(verdictReply, drafts.length);
     drafts.forEach((draft, index) => {
       used.add(normalized(draft.answer));
-      if (approved.has(index)) verified.push(draft);
+      if (approved.has(index)) approvedPool.push(draft);
     });
+    verified = compatibleDrafts(approvedPool);
   }
   if (!verified.length) return { selected: [], reserves: [] };
   await blendPageviews(wikipedia, verified);

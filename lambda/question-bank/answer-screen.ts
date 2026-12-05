@@ -8,8 +8,10 @@ const MULTI_ANSWER_CLUE = new RegExp([
   String.raw`\bany of (?:the|its|his|her|their)\b`,
 ].join('|'), 'i');
 const SUBJECTIVE_CLUE = /\b(?:do you associate|(?:is|are|most) (?:commonly |often |usually )?associated with|you might think of)\b/i;
+// "John Quincy ______" is a fill-in, and "Was it 1868, 1889 or 1901?" hands players the options.
+const FORMAT_CLUE = /_{2,}|\b(?:was it|is it|were they|are they)\b[^?]*\bor\b[^?]*\?\s*$/i;
 
-export type ScreenReason = 'phrase-answer' | 'multi-part-answer' | 'multi-answer-clue' | 'subjective-clue';
+export type ScreenReason = 'phrase-answer' | 'multi-part-answer' | 'multi-answer-clue' | 'subjective-clue' | 'format-clue';
 
 /**
  * Cheap checks for questions players cannot answer fairly: answers that are descriptions rather than
@@ -23,5 +25,6 @@ export function screenQuestion(item: { clue: string; answer: string }): ScreenRe
       /^both\b/i.test(answer) || /\s(?:and|&)\s.*\s(?:and|&)\s/i.test(answer)) return 'multi-part-answer';
   if (MULTI_ANSWER_CLUE.test(item.clue)) return 'multi-answer-clue';
   if (SUBJECTIVE_CLUE.test(item.clue)) return 'subjective-clue';
+  if (FORMAT_CLUE.test(item.clue)) return 'format-clue';
   return undefined;
 }

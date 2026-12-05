@@ -10,6 +10,8 @@ export interface AuditItem {
   aliases?: readonly string[];
   /** Questions the player wrote or kept: checked against, never replaced. */
   locked?: boolean;
+  /** Verified against a cited source, so a model "wrong" verdict from its own, possibly older knowledge is ignored. */
+  sourced?: boolean;
 }
 
 export type AuditReason = 'answer-leak' | 'duplicate-answer' | 'repeated-subject' | 'gives-away' | 'ambiguous' |
@@ -44,19 +46,40 @@ function answerKeysOf(item: { answer: string; aliases?: readonly string[] }): st
     .filter(key => key.length >= 3);
 }
 
-/** Keys whose presence in another clue gives this answer away: the answer, aliases and a person's surname. */
-function leakKeys(item: { answer: string; aliases?: readonly string[] }): string[] {
+/**
+ * Keys whose presence in another clue gives this answer away: the answer, aliases and a person's surname.
+ * Titles ("Homecoming: The Live Album") have no surname, and a last name shared with the category
+ * ("Lily Potter" under Harry Potter) appears in many fair clues.
+ */
+function leakKeys(item: { answer: string; aliases?: readonly string[] }, groupWords: ReadonlySet<string>): string[] {
   const keys = answerKeysOf(item);
   const words = item.answer.replace(SUFFIX, '').trim().split(/\s+/);
-  if (words.length >= 2 && words.length <= 4 && words.every(word => /^\p{Lu}/u.test(word))) {
+  const nameLike = !/[:\d]/.test(item.answer) && words.slice(1).every(word => !CONNECTORS.has(word.toLowerCase()));
+  if (nameLike && words.length >= 2 && words.length <= 4 && words.every(word => /^\p{Lu}/u.test(word))) {
     const surname = normalize(words[words.length - 1]);
-    if (surname.length >= 4 && !COMMON_SURNAMES_AS_WORDS.has(surname)) keys.push(surname);
+    if (surname.length >= 4 && !COMMON_SURNAMES_AS_WORDS.has(surname) && !groupWords.has(surname)) keys.push(surname);
   }
   return [...new Set(keys)];
 }
 
 const CONNECTORS = new Set(['of', 'the', 'de', 'and', '&']);
 const contains = (haystack: string, needle: string) => ` ${haystack} `.includes(` ${needle} `);
+const SIMILAR_CLUES = 0.6;
+// Overlap between very short clues says nothing about templating.
+const MIN_CONTENT_WORDS = 4;
+
+/** Clue words that carry meaning, without the clue's own answer, for spotting templated near-duplicates. */
+function contentWords(clue: string, answer: string): Set<string> {
+  const own = new Set(answer.split(' '));
+  return new Set(clue.split(' ').filter(word => word.length > 2 && !NOT_SUBJECTS.has(word) && !own.has(word)));
+}
+
+function similarity(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  if (a.size < MIN_CONTENT_WORDS || b.size < MIN_CONTENT_WORDS) return 0;
+  let shared = 0;
+  for (const word of a) if (b.has(word)) shared++;
+  return shared / (a.size + b.size - shared);
+}
 
 /** Capitalised names in a clue, plus the answer itself, ignoring words from the category's own name. */
 function subjects(item: AuditItem, groupWords: ReadonlySet<string>): Set<string> {
@@ -110,24 +133,42 @@ export function deterministicAudit(
     flagged.add(target.key);
     flags.push({ key: target.key, reason, other: target === second ? first.key : second.key, detail });
   };
+  const groupWords = new Map<string, Set<string>>();
+  for (const item of items) {
+    if (!groupWords.has(item.group)) {
+      groupWords.set(item.group, new Set(normalize(item.group).split(' ').flatMap(word => [word, word.replace(/s$/, '')])));
+    }
+  }
+  // An answer that is the category itself ("Olympic Games" under Olympic Games) is given away by the board
+  // and would otherwise look leaked by every fair clue that names the category.
+  const restating = new Set<number>();
+  items.forEach((item, index) => {
+    const words = answerKeysOf(item)[0]?.split(' ') ?? [];
+    if (!item.locked && words.length && words.every(word => groupWords.get(item.group)!.has(word))) {
+      restating.add(index);
+      flagged.add(item.key);
+      flags.push({ key: item.key, reason: 'answer-leak', detail: 'answer restates the category' });
+    }
+  });
   const clues = items.map(item => normalize(item.clue));
   const answers = items.map(answerKeysOf);
-  const leaks = items.map(leakKeys);
+  const leaks = items.map(item => leakKeys(item, groupWords.get(item.group)!));
+  const fullAnswers = items.map(item => normalize(item.answer));
+  const clueWords = items.map((item, index) => contentWords(clues[index], fullAnswers[index]));
   for (let a = 0; a < items.length; a++) {
     for (let b = 0; b < items.length; b++) {
-      if (a === b) continue;
-      if (b > a && answers[a].some(key => answers[b].includes(key))) {
+      if (a === b || restating.has(a) || restating.has(b)) continue;
+      // "Adams" and "John Adams" are the same answer for players even though the strings differ.
+      if (b > a && (answers[a].some(key => answers[b].includes(key)) ||
+          leaks[a].some(key => contains(fullAnswers[b], key)) || leaks[b].some(key => contains(fullAnswers[a], key)))) {
         flag(a, b, 'duplicate-answer', items[a].answer);
         continue;
       }
       const leaked = leaks[a].find(key => contains(clues[b], key));
       if (leaked) flag(a, b, 'answer-leak', leaked);
-    }
-  }
-  const groupWords = new Map<string, Set<string>>();
-  for (const item of items) {
-    if (!groupWords.has(item.group)) {
-      groupWords.set(item.group, new Set(normalize(item.group).split(' ').flatMap(word => [word, word.replace(/s$/, '')])));
+      else if (b > a && items[a].group === items[b].group && similarity(clueWords[a], clueWords[b]) >= SIMILAR_CLUES) {
+        flag(a, b, 'repeated-subject', 'near-identical clues');
+      }
     }
   }
   const seen = new Map<string, number[]>();
@@ -221,7 +262,11 @@ export async function auditAndRepair<T extends AuditItem>(
   const started = Date.now();
   const budget = options.modelTimeoutMs ?? 8000;
   const modelFlags = await timedModelAudit(items, options);
-  const flags = [...deterministicAudit(items), ...(modelFlags ?? []).filter(flag => !items.find(item => item.key === flag.key)?.locked)];
+  const trusted = (flag: AuditFlag, list: readonly AuditItem[] = items) => {
+    const item = list.find(candidate => candidate.key === flag.key);
+    return !item?.locked && !(item?.sourced && flag.reason === 'wrong');
+  };
+  const flags = [...deterministicAudit(items), ...(modelFlags ?? []).filter(flag => trusted(flag))];
   const current = [...items];
   const used = new Set(items.map(item => `${item.key}\u0000${item.clue}`));
   const unresolved: T[] = [];
@@ -252,7 +297,7 @@ export async function auditAndRepair<T extends AuditItem>(
   if (swappedKeys.size && modelFlags && remaining >= 1500) {
     const recheck = await timedModelAudit(current, { ...options, modelTimeoutMs: remaining });
     for (const flag of recheck ?? []) {
-      if (!swappedKeys.has(flag.key)) continue;
+      if (!swappedKeys.has(flag.key) || !trusted(flag, current)) continue;
       flags.push(flag);
       const position = current.findIndex(item => item.key === flag.key);
       if (position >= 0 && options.onUnresolved === 'drop') unresolved.push(...current.splice(position, 1));

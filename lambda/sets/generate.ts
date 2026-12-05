@@ -290,7 +290,7 @@ export function createGenerateHandler(deps: GenerateDeps) {
         const slots: Slot[] = [
           ...written.selected.map((question): Slot => ({
             key: `${group}:${question.value}`, group, value: question.value, clue: question.clue, answer: question.answer,
-            source: { kind: 'grounded', question },
+            sourced: true, source: { kind: 'grounded', question },
           })),
           ...fromBank.map((candidate): Slot => ({
             key: `${group}:${candidate.value}`, group, value: candidate.value, clue: candidate.question.clue,
@@ -300,7 +300,7 @@ export function createGenerateHandler(deps: GenerateDeps) {
         const reservePool: Slot[] = [
           ...written.reserves.map((question): Slot => ({
             key: '', group, value: question.value, clue: question.clue, answer: question.answer,
-            source: { kind: 'grounded', question },
+            sourced: true, source: { kind: 'grounded', question },
           })),
           ...[...mapped.selected.filter(item => writtenValues.has(item.value)), ...mapped.reserves].map((candidate): Slot => ({
             key: '', group, value: candidate.value, clue: candidate.question.clue, answer: candidate.question.answer,

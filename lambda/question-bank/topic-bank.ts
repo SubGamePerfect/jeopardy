@@ -5,6 +5,7 @@ import { BankCategory } from './generate';
 import { BankUnavailableError } from './store';
 import { screenQuestion } from './answer-screen';
 import { ModelClient } from './bedrock';
+import { nameTimeHint, withinTimeRange } from './contract';
 import { bandFor, Candidate, Difficulty, partyPenalty, QuestionValue, QUESTION_VALUES } from './selection';
 import { answerKeys, IndexedQuestion, INDEX_FORMAT, TopicIndex } from './topic-index';
 import { topicById } from './taxonomy';
@@ -171,7 +172,13 @@ export class TopicBank {
     const [version, topicId] = category.id.split('#');
     if (version !== index.version || !topicId) throw new Error('Category belongs to another question bank version');
     const excluded = await this.exclusions();
-    const pool = index.boardPool(topicId).filter(question => !excluded.has(question.record.id) && !screenQuestion(question.record));
+    // A topic named for a period ("20th Century Events") drops clues whose years or labeled era fall outside it;
+    // clues with neither stay, since most of the pool has no era label.
+    const range = nameTimeHint(topicById(topicId)?.label ?? category.name);
+    const inRange = (question: IndexedQuestion) => !range || withinTimeRange({ ...question.record, era: question.era }, range) ||
+      (question.era === undefined && !/\b(?:1[5-9]\d{2}|20\d{2})\b/.test(`${question.record.clue} ${question.record.answer}`));
+    const pool = index.boardPool(topicId).filter(question =>
+      !excluded.has(question.record.id) && !screenQuestion(question.record) && inRange(question));
     const chosen: Candidate[] = [];
     // Samples never share an answer, so the board cannot repeat one within a category.
     const answers = new Set<string>();

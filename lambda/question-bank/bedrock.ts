@@ -107,6 +107,7 @@ Reject when any of these hold:
 - it plays on a word in the category name with a different meaning (for "The Hunger Games", a beast that is "ravenous"; for "Katseye", facts about cats);
 - it is about the category's own concept or vocabulary instead of a real example (for "Urban Dictionary Terms", questions about the word "slang" or about slang dictionaries);
 - the answer is not the required kind, or the clue does not follow the required clue format;
+- it ignores a qualifier in the category name or MEANING (for "Streaming Shows", a show that first aired on broadcast or cable TV; for "90s Movies", a 1980s film);
 - a TIME RANGE is given and the question is about a different time;
 - it is unanswerable without missing context, has more than one correct answer ("one of the..."), asks for two things, uses subjective wording ("associated with"), or the answer is wrong, doubtful or likely outdated.
 Reply with a JSON array of [id, true|false] pairs, one per input question, in input order.`;

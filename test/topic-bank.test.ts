@@ -1,7 +1,7 @@
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, BatchGetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { assignSlots } from '../lambda/question-bank/assignment';
 import { checkFit, ModelClient, SeedProfile } from '../lambda/question-bank/bedrock';
-import { gatherPassages, generateGroundedQuestions, pageviewPercent } from '../lambda/question-bank/grounded';
+import { approvedDrafts, gatherPassages, generateGroundedQuestions, pageviewPercent } from '../lambda/question-bank/grounded';
 import { Wikipedia } from '../lambda/question-bank/wikipedia';
 import { consumeGenerationQuota, RateLimitError, reportQuestion } from '../lambda/question-bank/limits';
 import { questionFingerprint } from '../lambda/question-bank/records';
@@ -289,7 +289,7 @@ describe('index build helpers', () => {
 
 describe('grounded generation', () => {
   const intro = 'Cluedo is a murder mystery game for three to six players. Monopoly was first published by Parker Brothers in 1935.';
-  const history = 'Chess is played on a board of 64 squares and has been played for centuries in many countries around the world.';
+  const history = 'Chess is played on a board of 64 squares and has been played for centuries in many countries around the world. A board game moves pieces on a marked surface.';
   const extract = `${intro}\n== History ==\n${history}\n== References ==\nCluedo reference list that must never be used as a passage at all.`;
   const fetcher = jest.fn(async (url: string) => ({
     ok: true, status: 200,
@@ -307,6 +307,11 @@ describe('grounded generation', () => {
   test('reads article sections but skips reference lists', async () => {
     const passages = await gatherPassages(wikipedia, 'Board Games', profile, () => 0);
     expect(passages.map(passage => passage.heading)).toEqual(['Introduction', 'History']);
+  });
+
+  test('never reads a page the category excludes', async () => {
+    const passages = await gatherPassages(wikipedia, 'Board Games', { ...profile, exclude: ['Board game'] }, () => 0);
+    expect(passages).toEqual([]);
   });
 
   test('keeps only screened, verified drafts, retries after a malformed reply and returns extras as reserves', async () => {
@@ -331,9 +336,75 @@ describe('grounded generation', () => {
     expect(model.converse).toHaveBeenCalledTimes(3);
   });
 
+  test('accepts verdicts given in input order without indexes', async () => {
+    const replies = [
+      JSON.stringify([
+        draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.', 1),
+        draft('This game is played on a board of 64 squares by two people.', 'Chess', 'Chess is played on a board of 64 squares.', 2, 30),
+      ]),
+      '[false, true]',
+    ];
+    const model: ModelClient = { converse: jest.fn(async () => replies.shift() ?? '[]'), embed: jest.fn() };
+    const out = await generateGroundedQuestions(model, wikipedia, { name: 'Board Games', profile }, [100],
+      { difficulty: 'classic', random: () => 0 });
+    expect(out.selected.map(question => question.answer)).toEqual(['Chess']);
+  });
+
+  test('drops a verified draft whose clue names another kept answer', async () => {
+    const replies = [
+      JSON.stringify([
+        draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.', 1),
+        draft('This game is played on a board of 64 squares, unlike Cluedo.', 'Chess', 'Chess is played on a board of 64 squares.', 2, 30),
+      ]),
+      '[[0, true], [1, true]]',
+    ];
+    const model: ModelClient = { converse: jest.fn(async () => replies.shift() ?? '[]'), embed: jest.fn() };
+    const out = await generateGroundedQuestions(model, wikipedia, { name: 'Board Games', profile }, [100],
+      { difficulty: 'classic', random: () => 0 });
+    expect([...out.selected, ...out.reserves].map(question => question.answer)).toEqual(['Cluedo']);
+  });
+
+  test('keeps the most drafts that cannot give each other away', async () => {
+    const replies = [
+      JSON.stringify([
+        draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.', 1),
+        draft('Older than Cluedo, this game was first published by Parker Brothers in 1935.', 'Monopoly', 'Monopoly was first published by Parker Brothers in 1935.', 1),
+        draft('Unlike Cluedo, this game is played on a board of 64 squares by two people.', 'Chess', 'Chess is played on a board of 64 squares.', 2, 30),
+      ]),
+      '[[0, true], [1, true], [2, true]]',
+    ];
+    const model: ModelClient = { converse: jest.fn(async () => replies.shift() ?? '[]'), embed: jest.fn() };
+    const out = await generateGroundedQuestions(model, wikipedia, { name: 'Board Games', profile }, [100, 200],
+      { difficulty: 'classic', random: () => 0 });
+    expect(out.selected.map(question => question.answer).sort()).toEqual(['Chess', 'Monopoly']);
+  });
+
+  test('rejects an answer that is the category concept page itself', async () => {
+    const replies = [
+      JSON.stringify([
+        draft('This kind of tabletop pastime moves pieces on a marked surface.', 'Board game', 'A board game moves pieces on a marked surface.', 2),
+        draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.', 1),
+      ]),
+      '[[0, true]]',
+    ];
+    const model: ModelClient = { converse: jest.fn(async () => replies.shift() ?? '[]'), embed: jest.fn() };
+    const out = await generateGroundedQuestions(model, wikipedia, { name: 'Tabletop Games', profile }, [100],
+      { difficulty: 'classic', random: () => 0 });
+    expect(out.selected.map(question => question.answer)).toEqual(['Cluedo']);
+  });
+
   test('maps pageviews to a bounded percent-correct estimate', () => {
     expect(pageviewPercent(0)).toBe(5);
     expect(pageviewPercent(1_000_000)).toBeCloseTo(80, 0);
     expect(pageviewPercent(1e12)).toBe(95);
+  });
+
+  test('reads verifier approvals in the shapes Nova returns', () => {
+    const approved = (reply: string) => [...approvedDrafts(reply, 3)].sort();
+    expect(approved('[[0, true], [1, false], [2, true]]')).toEqual([0, 2]);
+    expect(approved('```json\n[{"index": 0, "verdict": false}, {"index": 1, "approved": true}, {"index": 2, "verdict": "true"}]\n```')).toEqual([1, 2]);
+    expect(approved('[true, false, true]')).toEqual([0, 2]);
+    expect(approved('[\n  {"index": 0, true},\n  {"index": 1, false},\n  [2, tr')).toEqual([0]);
+    expect(approved('[[7, true], {"index": 1, "a": true, "b": true}, true]')).toEqual([]);
   });
 });

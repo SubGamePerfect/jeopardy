@@ -17,6 +17,7 @@ describe('category contract', () => {
     expect(nameTimeHint("2010's Music")).toEqual({ from: 2010, to: 2019 });
     expect(nameTimeHint('The 90s')).toEqual({ from: 1990, to: 1999 });
     expect(nameTimeHint('Space 2001 Odyssey trivia')).toBeUndefined();
+    expect(nameTimeHint('20th Century Events')).toEqual({ from: 1900, to: 1999 });
   });
 
   test('keeps only items that name a year inside the range', () => {
@@ -58,6 +59,13 @@ describe('category contract', () => {
     expect(profile).toMatchObject({ timeConstraint: { from: 2010, to: 2019 }, modern: true, clueFormat: 'standard', formatHint: 'answer is the artist' });
     expect(() => parseContract({ kind: 'topic' }, 'x', undefined, [])).toThrow();
   });
+
+  test('ignores a taxonomy id given as the answer type', () => {
+    expect(parseContract({ meaning: 'Korean pop music.', answerType: 'work.song' }, 'K Pop', undefined, []).answerType)
+      .toBe('mostly songs; a closely tied person, character, place or fact also works');
+    expect(parseContract({ meaning: 'Shows made for streaming.', answerType: 'work.tv-show, person.other' }, 'Streaming Shows', undefined, []).answerType)
+      .toBe('mostly TV shows or people; a closely tied person, character, place or fact also works');
+  });
 });
 
 describe('answerability screen', () => {
@@ -66,6 +74,8 @@ describe('answerability screen', () => {
     ['These two years bracket the war', '1939 and 1945', 'multi-part-answer'],
     ['Name one of the three Brontë sisters', 'Emily', 'multi-answer-clue'],
     ['What color do you associate with envy?', 'Green', 'subjective-clue'],
+    ['U.S. President John Quincy ______', 'adams', 'format-clue'],
+    ['In which year was the TUC formed? Was it 1868, 1889 or 1901?', '1868', 'format-clue'],
   ])('%s -> %s is rejected as %s', (clue, answer, reason) => {
     expect(screenQuestion({ clue, answer })).toBe(reason);
   });
@@ -102,6 +112,31 @@ describe('enemy-item audit', () => {
     expect(flags).toEqual([expect.objectContaining({ key: 'h:200', reason: 'repeated-subject', detail: 'katniss everdeen' })]);
   });
 
+  test('flags overlapping answers and templated near-identical clues', () => {
+    const flags = deterministicAudit([
+      item('p:200', 'US Presidents', 'This president signed the Monroe Doctrine as secretary of state', 'Adams'),
+      item('p:400', 'US Presidents', 'On March 4, 1797, he was sworn in as the second president', 'John Adams'),
+      item('s:100', 'Social Media', 'This platform has over 100 million registered users worldwide', 'Facebook'),
+      item('s:200', 'Social Media', 'This platform has over 100 million registered users across the world', 'Pinterest'),
+    ]);
+    expect(flags).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'p:400', reason: 'duplicate-answer', other: 'p:200' }),
+      expect.objectContaining({ key: 's:200', reason: 'repeated-subject', detail: 'near-identical clues' }),
+    ]));
+  });
+
+  test('drops an answer that restates the category instead of the clues that name the category', () => {
+    const flags = deterministicAudit([
+      item('o:100', 'Olympic Games', 'What sporting event was held for the first time in over 1,600 years?', 'Olympic Games'),
+      item('o:200', 'Olympic Games', 'This city hosted the 2012 Summer Olympic Games', 'London'),
+      item('b:100', 'Beyoncé', 'This 2019 live album chronicles her Coachella performance', 'Homecoming: The Live Album'),
+      item('b:200', 'Beyoncé', 'Her 2016 visual album shares its name with a sour fruit drink', 'Lemonade'),
+      item('h:100', 'Harry Potter', "Harry's mother, she gave her life to protect him", 'Lily Potter'),
+      item('h:200', 'Harry Potter', "Harry Potter's owl", 'Hedwig'),
+    ]);
+    expect(flags).toEqual([expect.objectContaining({ key: 'o:100', reason: 'answer-leak', detail: 'answer restates the category' })]);
+  });
+
   test('never replaces locked items and only drops hard flags', async () => {
     const items = [
       item('a:100', 'Rap', 'This rapper won a Pulitzer Prize for "DAMN."', 'Kendrick Lamar', { locked: true }),
@@ -116,6 +151,19 @@ describe('enemy-item audit', () => {
     const kept = await auditAndRepair(items, new Map(), { onUnresolved: 'keep' });
     expect(kept.items).toHaveLength(2);
     expect(kept.unresolved.map(entry => entry.key)).toEqual(['b:200']);
+  });
+
+  test('ignores model "wrong" verdicts on source-verified items but acts on other problems', async () => {
+    const model: ModelClient = {
+      converse: jest.fn(async () => JSON.stringify([{ id: 'i0', problem: 'wrong' }, { id: 'i1', problem: 'wrong' }, { id: 'i2', problem: 'ambiguous' }])),
+      embed: jest.fn(),
+    };
+    const outcome = await auditAndRepair([
+      item('k:100', 'Katseye', 'This Katseye member sat out the 2025 EP Beautiful Chaos', 'Manon', { sourced: true }),
+      item('k:200', 'Katseye', 'This girl group was formed through the 2023 series Dream Academy', 'Katseye'),
+      item('k:300', 'Katseye', 'This Katseye song followed the debut single in 2024', 'Touch', { sourced: true }),
+    ], new Map(), { onUnresolved: 'drop', model });
+    expect(outcome.items.map(entry => entry.key)).toEqual(['k:100']);
   });
 
   test('falls back to deterministic checks when the model audit fails or is slow', async () => {

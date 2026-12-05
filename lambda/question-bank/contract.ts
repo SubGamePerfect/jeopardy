@@ -25,6 +25,11 @@ export function nameTimeHint(name: string): TimeRange | undefined {
   const text = name.trim().toLowerCase();
   const year = /^(?:the\s+)?(?:year\s+)?((?:19|20)\d{2})$/.exec(text);
   if (year) return { from: Number(year[1]), to: Number(year[1]) };
+  const century = /\b(1[5-9]|2[01])(?:st|nd|rd|th)[\s-]century\b/.exec(text);
+  if (century) {
+    const start = (Number(century[1]) - 1) * 100;
+    return { from: start, to: start + 99 };
+  }
   const decade = /\b(?:the\s+)?((?:19|20)\d)0['’]?s\b/.exec(text) ?? /\b(?:the\s+)?['’]?([2-9])0['’]?s\b/.exec(text);
   if (!decade) return undefined;
   const start = decade[1].length === 3 ? Number(`${decade[1]}0`) : 1900 + Number(decade[1]) * 10;
@@ -53,7 +58,7 @@ Reply with one JSON object:
  "meaning": "<one plain sentence a player would agree with>",
  "entityTitle": "<exact title from the search results when the category is about one specific thing, else null>",
  "clueFormat": "standard" | "quote-speaker" | "definition-term" | "title-creator" | "description-name",
- "answerType": "<what every answer must be>",
+ "answerType": "<plain words for what every answer must be, broad enough for five varied questions; never an ANSWER_TYPES id>",
  "timeConstraint": {"from": <year>, "to": <year>} | null,
  "modern": true | false,
  "include": [<up to 5 short examples of things that belong>],
@@ -65,12 +70,13 @@ Rules:
 - scope "entity": the name refers to one specific thing (band, group, franchise, show, film, game, app, person, team, company, event). Every question must be about that thing (its members, works, characters, history, records), never about the everyday meaning of words in its name. Answers are things connected to it (a member, song, album, character, place or event), never the entity's own name. Example: "Katseye" is the girl group, not cats or eyes; "The Hunger Games" is the Suzanne Collins franchise, not hunger or famine.
 - scope "format": the name describes a kind of item or a question style rather than a subject, e.g. "Urban Dictionary Terms", "Famous Quotes", "Movie Taglines", "TikTok Trends". Questions must use real examples of those items. For slang or dictionary categories every clue gives a definition and the answer is the term itself (clueFormat "definition-term"); never ask about dictionaries, slang or language as subjects. For quotes the clue gives the quote and the answer is who said it ("quote-speaker"). For trends or memes the answer is the name of a specific trend, meme, dance, challenge or sound.
 - scope "subject": an ordinary subject area ("Space", "US Presidents").
+- Every qualifier in the name is a requirement and belongs in meaning: "Streaming Shows" are series first released by a streaming service such as Netflix, Disney+, Hulu or Prime Video (not any show that can be streamed); "90s Movies" are films released 1990-1999; "Pixar Villains" are villains, not heroes.
 - A format hint from the player overrides your default clueFormat and answerType.
 - meaning: name the specific thing, e.g. "Katseye, the Los Angeles-based girl group formed through the 2023 series Dream Academy" or "Slang terms defined on Urban Dictionary, such as rizz or delulu".
 - timeConstraint: only when the name is about a year or period ("2025", "The 90s", "2010's Music"); every question must be about that range.
 - modern: true when most good questions concern things from 2015 onward (recent artists, apps, trends, memes, slang, recent years).
 - exclude: puns or other meanings of words in the name, and the category's own vocabulary (e.g. "the word slang itself").
-- searchQueries: for an entity include entityTitle plus pages about its works or members; for slang use "Glossary of 2020s slang" or "Glossary of 2010s slang"; for trends and memes use "List of Internet phenomena" or "Cultural impact of TikTok"; for a year use pages like "2025 in music", "2025 in film", "2025 in sports".
+- searchQueries: for an entity include entityTitle plus pages about its works or members; for slang use "Glossary of 2020s slang" or "Glossary of 2010s slang"; for trends and memes use "List of Internet phenomena" or "Cultural impact of TikTok"; for a year use pages like "2025 in music", "2025 in film", "2025 in sports"; for a broad subject prefer the overview article and include the exact titles of its most famous examples (for "K Pop": "K-pop", "BTS", "Blackpink").
 - kind "wordplay" only when the category depends on the letters, sounds or form of the answers (rhymes, anagrams, "before & after", starts with a letter); otherwise "topic".
 - topics: 0 to 4 ids copied exactly from TOPICS, most relevant first. answerTypes: 0 to 3 values from ANSWER_TYPES when the category implies them.
 
@@ -87,6 +93,18 @@ function texts(value: unknown, limit: number, length: number): string[] {
 }
 
 /** Parses and validates a contract reply, filling deterministic hints the model missed. */
+const TYPE_WORDS: Record<string, string> = { 'tv-show': 'TV shows', 'play-musical': 'plays or musicals', 'company-brand': 'companies or brands',
+  'head-of-state': 'heads of state', 'capital-city': 'capital cities', 'us-state': 'US states', 'body-of-water': 'bodies of water',
+  'fictional-character': 'fictional characters', 'religious-mythological': 'religious or mythological figures',
+  'food-drink': 'foods or drinks', 'chemical-element': 'chemical elements', 'sport-game': 'sports or games', 'war-battle': 'wars or battles' };
+
+/** "work.tv-show" -> "TV shows"; "person.other" -> "people". */
+function readableType(id: string): string {
+  const [kind, detail = 'other'] = id.split('.');
+  if (detail === 'other') return ({ person: 'people', place: 'places', work: 'works', org: 'organizations', event: 'events' } as Record<string, string>)[kind] ?? `${kind}s`;
+  return TYPE_WORDS[detail] ?? `${detail.replace(/-/g, ' ')}s`;
+}
+
 export function parseContract(reply: unknown, name: string, hint: string | undefined, results: readonly PageSummary[]): SeedProfile {
   const value = reply as Record<string, unknown>;
   const meaning = typeof value?.meaning === 'string' ? value.meaning : value?.description;
@@ -106,7 +124,12 @@ export function parseContract(reply: unknown, name: string, hint: string | undef
   if (!timeConstraint && scope !== 'entity') timeConstraint = nameTimeHint(name);
   const queries = texts(value.searchQueries, 4, 120);
   const subject = entityTitle ?? name.trim();
-  const modelType = typeof value.answerType === 'string' && value.answerType.trim() ? value.answerType.trim().slice(0, 160) : '';
+  const rawType = typeof value.answerType === 'string' ? value.answerType.trim().slice(0, 160) : '';
+  // A taxonomy id ("work.song") as a strict rule starves broad subjects, so it becomes a readable preference.
+  const typeIds = /^[a-z-]+\.[a-z.-]+(?:\s*[,/|]\s*[a-z-]+\.[a-z.-]+)*$/.test(rawType) ? rawType.split(/\s*[,/|]\s*/) : [];
+  const modelType = typeIds.length
+    ? `mostly ${typeIds.map(readableType).join(' or ')}; a closely tied person, character, place or fact also works`
+    : rawType;
   // An entity's own type ("a girl group") would make every answer the entity itself, which is never playable.
   // A player's format hint still decides the answer type; it only gains the exclusion.
   const answerType = scope !== 'entity' ? modelType || 'a short fact'

@@ -50,10 +50,10 @@ const JUDGE_SYSTEM = `You review Jeopardy! categories for a party game played by
 
 For each clue decide:
 - on_topic: would a typical player who typed this category name agree the clue is clearly about the subject they meant? Judge against the name's common modern meaning (for example a band name means the band, not the ordinary word; "Urban Dictionary Terms" means slang terms themselves). A clue that only shares a word with the category is off-topic.
-- correct: is the given answer right for the clue?
+- correct: is the given answer right for the clue? Mark false only when you are confident the answer or a stated detail is wrong. Facts after your training data may be true (it is late 2026), so a recent fact you cannot confirm is not wrong. If your note would admit the answer is right, mark true.
 - ambiguous: could a well-informed player give a different answer that fits the clue just as well?
 
-Then list "enemies": pairs of clue numbers where one clue's text reveals or strongly hints at another clue's answer, or both clues have the same answer. Consider all clues given, across categories.
+Then list "enemies": pairs of clue numbers where one clue's text reveals or strongly hints at another clue's answer, or both clues have the same answer. Sharing a theme is not an enemy. Consider all clues given, across categories.
 
 Reply with JSON only:
 {"clues":[{"n":1,"on_topic":true,"correct":true,"ambiguous":false,"note":""}],"enemies":[{"a":1,"b":2,"why":""}]}
@@ -156,9 +156,14 @@ async function main(): Promise<void> {
   async function review(categories: { name: string; questions: Clue[] }[]) {
     const numbered = categories.flatMap(category => category.questions.map(question => ({ category: category.name, ...question })));
     const text = numbered.map((item, i) => `${i + 1}. [${item.category}, $${item.value}] ${item.clue} → ${item.answer}`).join('\n');
-    const reply = await judge.converse(JUDGE_SYSTEM, text, { maxTokens: 3000 });
-    const parsed = extractJson(reply, '{') as Judged;
-    return { numbered, judged: parsed };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const reply = await judge.converse(JUDGE_SYSTEM, text, { maxTokens: 4000 });
+        return { numbered, judged: extractJson(reply, '{') as Judged };
+      } catch (error) {
+        if (attempt >= 3) return { numbered, judged: { clues: [], enemies: [] } as Judged, judgeError: String(error) };
+      }
+    }
   }
 
   const results = [];
@@ -230,6 +235,7 @@ async function main(): Promise<void> {
   const summary = {
     version: index.version, difficulty, categories: results.length, boards: boardResults.length,
     failedRequests: all.filter(row => row.status !== 200).map(row => `${row.name ?? `board ${row.board}`}: ${row.status}`),
+    unjudged: all.filter(row => (row.review as { judgeError?: string } | undefined)?.judgeError).map(row => row.name ?? `board ${row.board}`),
     generatedClues: verdicts.length,
     offTopic: verdicts.filter(verdict => !verdict.on_topic).length,
     incorrect: verdicts.filter(verdict => !verdict.correct).length,
