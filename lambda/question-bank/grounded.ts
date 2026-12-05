@@ -62,6 +62,21 @@ function chunks(section: ArticleSection): Passage[] {
  * Collects passages from deep inside the category's articles, not only their introductions, so
  * five questions can cover different facets (members, works, history) of the same subject.
  */
+const STOP_WORDS = new Set(['about', 'from', 'that', 'this', 'with', 'were', 'their', 'have', 'been', 'such', 'into', 'than',
+  'they', 'them', 'other', 'also', 'questions', 'specific', 'famous', 'popular', 'known', 'including']);
+const stem = (word: string) => word.slice(0, 5);
+
+function categoryTerms(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).filter(word => !STOP_WORDS.has(word)).map(stem));
+}
+
+function termHits(text: string, terms: ReadonlySet<string>): number {
+  const found = new Set((text.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).map(stem));
+  let hits = 0;
+  for (const term of terms) if (found.has(term)) hits++;
+  return hits;
+}
+
 export async function gatherPassages(
   wikipedia: Wikipedia, name: string, profile: SeedProfile, random: () => number = Math.random,
 ): Promise<Passage[]> {
@@ -89,13 +104,14 @@ export async function gatherPassages(
   for (const results of searches) if (results[1]) addTitle(results[1].title);
   if (!titles.length) return [];
   const pages = await Promise.all(titles.map(title => wikipedia.sections(title).catch(() => [] as ArticleSection[])));
+  const terms = categoryTerms([name, profile.description, ...(profile.include ?? [])].join(' '));
   const queues = pages.map(sections => {
     const all = sections.flatMap(chunks);
     if (all.length < 2) return all;
-    // Keep the introduction first, then start the rest at a random point for variety between runs.
-    const rest = all.slice(1);
-    const start = Math.floor(random() * rest.length);
-    return [all[0], ...rest.slice(start), ...rest.slice(0, start)];
+    // Keep the introduction first, then the sections that share the most words with the category (so "TikTok
+    // Trends" reads the music and food sections before the ones about bans), with jitter for variety between runs.
+    const scored = all.slice(1).map(passage => ({ passage, score: termHits(`${passage.heading} ${passage.text}`, terms) + 1.5 * random() }));
+    return [all[0], ...scored.sort((a, b) => b.score - a.score).map(item => item.passage)];
   }).filter(queue => queue.length);
   const passages: Passage[] = [];
   let total = 0;
@@ -116,11 +132,14 @@ const QUESTION_RULES = `- Exactly one correct answer: never "one of", "name one"
 - No subjective wording ("associated with", "best", "famous for") and no facts that will go stale (current, latest, records, totals, ages, "as of").
 - Write for players who have not read the passage; never refer to "the passage", "the article" or "this text".`;
 
+const KIND_RULE = '- When the category pairs a name with a kind of thing ("Disney Villains", "NBA Trades"), every answer is one of those things; facts about the named brand itself (its features, owners, launches or policies) do not fit.';
+
 const WRITE_SYSTEM = `You write trivia questions for a Jeopardy-style party game played mostly by teens and young adults, using only facts stated in the given Wikipedia passages.
 Reply with a JSON array of objects: {"clue": "...", "answer": "...", "passage": <passage number>, "evidence": "<one sentence copied exactly from that passage that proves the answer>", "percentCorrect": <0-100 estimate of typical players who would answer correctly>}
 
 Rules:
 - Every question must match the CATEGORY brief: about its MEANING, with the required answer kind and clue format. Never write about other meanings of words in the category name or about the category's own vocabulary.
+${KIND_RULE}
 ${QUESTION_RULES}
 - The answer appears in the evidence sentence and does not appear in the clue.
 - Cover different facets: use different passages and different people or works for each question, and never repeat an answer.
@@ -134,6 +153,7 @@ Reply true only if all hold:
 - the passage clearly states the answer to the clue, and the clue does not give the answer away;
 - every detail in the clue (names, relationships, gender, numbers, dates, rankings and qualifiers such as "American", "non-English", "solo", "female", "first") is stated in the passage exactly; a detail that is added, changed or missing a qualifier makes the item false;
 - the question fits the CATEGORY brief: about its MEANING (not a pun or another meaning of a word in the name, not the category's own vocabulary), with the required answer kind and clue format;
+${KIND_RULE}
 ${QUESTION_RULES}
 - a typical player who chose this category would find it fair and interesting, and it is suitable for a family party.
 Reply with a JSON array of [index, true|false] pairs in input order.`;

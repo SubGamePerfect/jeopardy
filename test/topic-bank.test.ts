@@ -309,6 +309,19 @@ describe('grounded generation', () => {
     expect(passages.map(passage => passage.heading)).toEqual(['Introduction', 'History']);
   });
 
+  test('reads the sections that match the category before unrelated ones', async () => {
+    const sections = `${intro}\n== Lawsuits ==\nThe publisher faced lawsuits in court over tax matters in several countries for many years after a merger.` +
+      `\n== Popular games ==\nPopular board games include chess, checkers and many other classic board games played around the world.`;
+    const pageFetcher = jest.fn(async (url: string) => ({
+      ok: true, status: 200,
+      json: async () => url.includes('generator=search')
+        ? { query: { pages: [{ index: 1, title: 'Board game', fullurl: 'https://en.wikipedia.org/wiki/Board_game' }] } }
+        : { query: { pages: [{ title: 'Board game', fullurl: 'https://en.wikipedia.org/wiki/Board_game', extract: sections }] } },
+    }));
+    const passages = await gatherPassages(new Wikipedia(pageFetcher), 'Board Games', profile, () => 0);
+    expect(passages.map(passage => passage.heading)).toEqual(['Introduction', 'Popular games', 'Lawsuits']);
+  });
+
   test('never reads a page the category excludes', async () => {
     const passages = await gatherPassages(wikipedia, 'Board Games', { ...profile, exclude: ['Board game'] }, () => 0);
     expect(passages).toEqual([]);
