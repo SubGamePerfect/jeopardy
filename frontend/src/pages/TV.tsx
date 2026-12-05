@@ -4,6 +4,7 @@ import { useGameSocket } from "../hooks/useGameSocket";
 import { useCountdown } from "../hooks/useCountdown";
 
 import { cn } from "@/lib/utils";
+import { rankStandings } from "@/lib/standings";
 import { TimerBar, VALUES, WinnerRevealTV } from "@/components/TVParts";
 import { QuickTV } from "@/components/quick/QuickTV";
 import { storedDisplayCredentials } from "@/lib/quickGame";
@@ -409,40 +410,38 @@ function HostedTV() {
           />
         ) : (
           <div className="relative z-10 flex-1 flex flex-col items-center justify-center gap-6 animate-[slide-up_0.4s_ease-out] px-6">
-            <Trophy className="w-20 h-20 text-gold drop-shadow-[0_0_40px_rgba(255,254,172,0.6)] animate-[pulse-gold_2s_ease-in-out_infinite]" />
+            <Trophy className="w-20 h-20 text-gold animate-[trophy-glow_2s_ease-in-out_infinite]" />
             <h2 className="font-display text-6xl font-black italic uppercase tracking-tight text-gold drop-shadow-[0_0_30px_rgba(255,254,172,0.4)]">
               Game Over!
             </h2>
             <div className="flex gap-4 flex-wrap justify-center mt-8">
-              {Object.entries(state.finalScores)
-                .sort(([, a], [, b]) => b - a)
-                .map(([connId, score], i) => {
-                  const player = state.players.find((p) => p.connId === connId);
+              {rankStandings(state.finalScores, state.players).standings
+                .map((standing) => {
                   return (
                     <div
-                      key={connId}
+                      key={standing.id}
                       className={cn(
                         "flex flex-col items-center p-6 rounded-2xl border min-w-[140px] backdrop-blur-md",
-                        i === 0
+                        standing.winner
                           ? "border-gold/40 bg-[#291543] shadow-[0_0_40px_rgba(255,254,172,0.15)]"
                           : "border-outline-variant/20 bg-[#22103a]",
                       )}
                     >
                       <span className="text-4xl mb-2">
-                        {i === 0 ? "🏆" : `#${i + 1}`}
+                        {standing.winner ? "🏆" : `#${standing.rank}`}
                       </span>
                       <span className="font-display font-bold text-lg text-on-surface">
-                        {player?.playerName ?? connId}
+                        {standing.name}
                       </span>
                       <span
                         className={cn(
                           "font-display text-3xl font-black mt-1",
-                          i === 0
+                          standing.winner
                             ? "text-gold drop-shadow-glow"
                             : "text-on-surface-variant",
                         )}
                       >
-                        ${score}
+                        ${standing.score}
                       </span>
                     </div>
                   );

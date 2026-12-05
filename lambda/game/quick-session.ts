@@ -15,7 +15,25 @@ export interface QuickSession {
   timing?: Timing;
   wrongAnswerPenalty?: boolean;
   questionSource?: 'set';
+  /** A short result moment after a clue is answered or times out; player actions wait until it ends. */
+  interlude?: QuickInterlude;
 }
+
+export interface QuickInterlude {
+  outcome: 'correct' | 'incorrect' | 'unanswered';
+  /** What follows the moment: a steal window, the board, or the final results. */
+  next: 'steal' | 'board' | 'end';
+  value: QuestionValue;
+  until: number;
+  playerId?: string;
+  playerName?: string;
+  /** Points the player gained or lost on this clue. */
+  scoreDelta?: number;
+  /** Only present once the clue is resolved, so a steal is never spoiled. */
+  answer?: string;
+}
+
+export const INTERLUDE_MS = { correct: 4000, steal: 3000, resolved: 4500 } as const;
 
 export type QuickAction =
   | { type: 'select'; playerId: string; categorySlug: string; value: QuestionValue }
@@ -107,8 +125,13 @@ export function transitionQuickSession(
   let game = session.game;
   const before = game;
   const events: GameEventPayload[] = [];
+  let answeredCorrectly = false;
   if (action.type !== 'expire' && session.deadline !== null && now >= session.deadline) {
     throw new Error('Game deadline expired');
+  }
+  if ((action.type === 'select' || action.type === 'buzz' || action.type === 'answer') &&
+      session.interlude && now < session.interlude.until) {
+    throw new Error('Wait for the next clue');
   }
 
   switch (action.type) {
@@ -125,6 +148,7 @@ export function transitionQuickSession(
       const result = submitQuickAnswer(game, action.playerId, action.answer,
         { random, wrongAnswerPenalty, verdict: action.verdict });
       game = result.game;
+      answeredCorrectly = result.correct;
       events.push(result.correct
         ? { type: 'answer_correct', clue: active, playerName: playerName(game, action.playerId), answer: game.revealedAnswer! }
         : { type: 'answer_incorrect', clue: active, playerName: playerName(game, action.playerId) });
@@ -175,11 +199,38 @@ export function transitionQuickSession(
   }, payload));
   const phaseChanged = game.phase !== before.phase || game.chooserId !== before.chooserId ||
     (before.active !== null && game.active === null);
+  const presence = action.type === 'disconnect' || action.type === 'reconnect';
+  const interlude = presence ? session.interlude : resultInterlude(before, game, action, answeredCorrectly, now);
+  // Timers for whatever follows a result moment start once it ends.
+  const start = interlude ? Math.max(now, interlude.until) : now;
+  const rest = { ...session };
+  delete rest.interlude;
   return {
     session: {
-      ...session, game, revision: session.revision + 1, eventSequence: sequence, eventStreamId: session.eventStreamId,
-      deadline: phaseChanged ? deadline(game, now, timing) : session.deadline,
+      ...rest, game, revision: session.revision + 1, eventSequence: sequence, eventStreamId: session.eventStreamId,
+      deadline: phaseChanged ? deadline(game, start, timing) : session.deadline,
+      ...(interlude ? { interlude } : {}),
     },
     events: published,
+  };
+}
+
+function resultInterlude(
+  before: QuickGame, game: QuickGame, action: QuickAction, correct: boolean, now: number,
+): QuickInterlude | undefined {
+  if (!before.active || (action.type !== 'answer' && action.type !== 'expire')) return undefined;
+  if (action.type === 'expire' && before.phase === 'choosing') return undefined;
+  const playerId = action.type === 'answer' ? action.playerId : before.phase === 'answering' ? before.buzzedPlayerId : null;
+  const resolved = !game.active;
+  const outcome: QuickInterlude['outcome'] = correct ? 'correct' : playerId ? 'incorrect' : 'unanswered';
+  const next: QuickInterlude['next'] = !resolved ? 'steal' : game.phase === 'ended' ? 'end' : 'board';
+  const player = playerId ? game.players.find(item => item.id === playerId) : undefined;
+  const previous = playerId ? before.players.find(item => item.id === playerId) : undefined;
+  const duration = outcome === 'correct' ? INTERLUDE_MS.correct : resolved ? INTERLUDE_MS.resolved : INTERLUDE_MS.steal;
+  return {
+    outcome, next, value: before.active.value, until: now + duration,
+    ...(player ? { playerId: player.id, playerName: player.name } : {}),
+    ...(player && previous ? { scoreDelta: player.score - previous.score } : {}),
+    ...(resolved && game.revealedAnswer !== null ? { answer: game.revealedAnswer } : {}),
   };
 }

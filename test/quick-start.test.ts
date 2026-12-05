@@ -131,21 +131,24 @@ describe('quick start orchestration', () => {
     const result = await startQuickLobby(db, 'games', 'bank', bank, 'ABCD', display,
       timing, () => 1000, upper => upper - 1);
     let session = result.session;
+    let now = 1001;
     for (const category of session.game.board) {
       for (const question of category.questions) {
         session = transitionQuickSession('ABCD', session, {
           type: 'select', playerId: 'player', categorySlug: category.slug, value: question.value,
-        }, 1001, timing, () => 0).session;
+        }, now, timing, () => 0).session;
         expect(JSON.stringify(quickGamePublicState(session.game))).not.toContain(question.answer);
-        session = transitionQuickSession('ABCD', session, { type: 'buzz', playerId: 'player' }, 1002, timing, () => 0).session;
+        session = transitionQuickSession('ABCD', session, { type: 'buzz', playerId: 'player' }, now + 1, timing, () => 0).session;
         const answer = transitionQuickSession('ABCD', session, {
           type: 'answer', playerId: 'player', answer: question.answer,
-        }, 1003, timing, () => 0);
+        }, now + 2, timing, () => 0);
         expect(answer.events.some(event => event.type === 'answer_revealed')).toBe(true);
         session = answer.session;
+        now = session.interlude!.until;
       }
     }
     expect(session.game.phase).toBe('ended');
+    expect(session.interlude).toMatchObject({ outcome: 'correct', next: 'end' });
     expect(session.game.usedQuestionIds).toHaveLength(25);
     expect(session.game.players[0].score).toBe(7500);
   });
@@ -184,6 +187,7 @@ describe('quick start orchestration', () => {
         expect(JSON.stringify(quickGamePublicState(session.game))).not.toContain('Saved answer');
         session = transitionQuickSession('ABCD', session, { type: 'buzz', playerId: 'player' }, now++, timing, () => 0).session;
         session = transitionQuickSession('ABCD', session, { type: 'answer', playerId: 'player', answer: question.answer }, now++, timing, () => 0).session;
+        now = session.interlude!.until;
       }
     }
     expect(session.game.phase).toBe('ended');

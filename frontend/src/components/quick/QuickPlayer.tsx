@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Clock, Loader2, WifiOff } from "lucide-react";
+import { Clock, Loader2, LogOut, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WinnerRevealPlayer } from "@/components/WinnerRevealPlayer";
+import { ResultMoment } from "@/components/quick/ResultMoment";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useQuickGame } from "@/hooks/useQuickGame";
 import type { QuickCredentials, QuickState } from "@/hooks/useQuickGame";
@@ -59,7 +60,7 @@ function AnswerForm({ disabled, onSubmit }: { disabled: boolean; onSubmit: (answ
 }
 
 export function QuickPlayer({ credentials }: { credentials: QuickCredentials }) {
-  const { lobby, game, playerId, deadline, notice, error, connected, send } = useQuickGame(credentials);
+  const { lobby, game, playerId, deadline, interlude, notice, error, connected, send } = useQuickGame(credentials);
   const { secondsLeft } = useCountdown(deadline);
   const navigate = useNavigate();
   const me = game?.players.find((player) => player.id === playerId);
@@ -154,7 +155,6 @@ export function QuickPlayer({ credentials }: { credentials: QuickCredentials }) 
             <div className="w-20 h-20 rounded-full border-2 border-outline-variant/30 bg-surface-bright/30 flex items-center justify-center">
               <span className="text-4xl">👀</span>
             </div>
-            {game.revealedAnswer && <p className="text-on-surface-variant">Answer: <span className="text-gold font-bold">{game.revealedAnswer}</span></p>}
             <p className="font-display font-bold uppercase tracking-widest text-on-surface-variant text-sm">
               {nameOf(game, game.chooserId) ?? "A player"} is picking a question…
             </p>
@@ -208,15 +208,21 @@ export function QuickPlayer({ credentials }: { credentials: QuickCredentials }) 
         </div>
       )}
 
-      {game?.phase === "ended" && (
+      {game && interlude && (
+        <ResultMoment moment={interlude} chooser={nameOf(game, game.chooserId) ?? null} myId={playerId} variant="phone" />
+      )}
+
+      {game?.phase === "ended" && !interlude && (
         <>
           <WinnerRevealPlayer
             finalScores={Object.fromEntries(game.players.map((player) => [player.id, player.score]))}
             players={game.players.map((player) => ({ connId: player.id, playerName: player.name }))}
             myName={me?.name ?? ""}
           />
-          <Button variant="gold" size="lg" onClick={() => navigate("/")} className="self-center rounded-full font-display font-black uppercase tracking-wider">
-            Play Again
+          <p className="text-center text-on-surface-variant text-sm mb-4">Thanks for playing! The host can start another game from the TV.</p>
+          <Button variant="outline" size="lg" onClick={() => navigate("/")} className="self-center gap-2 rounded-full font-display font-black uppercase tracking-wider">
+            <LogOut className="w-4 h-4" />
+            Leave game
           </Button>
         </>
       )}

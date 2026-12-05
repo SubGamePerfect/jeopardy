@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { Loader2, Play, Sparkles, WifiOff } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Home, Loader2, Play, RotateCcw, Sparkles, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { JoinQR } from "@/components/JoinQR";
+import { ResultMoment } from "@/components/quick/ResultMoment";
 import { TimerBar, WinnerRevealTV } from "@/components/TVParts";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useQuickGame } from "@/hooks/useQuickGame";
@@ -43,7 +45,8 @@ function Scoreboard({ game }: { game: QuickState }) {
 }
 
 export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
-  const { lobby, game, deadline, notice, error, connected, send } = useQuickGame(credentials);
+  const { lobby, game, deadline, interlude, notice, error, connected, send } = useQuickGame(credentials);
+  const navigate = useNavigate();
   const { secondsLeft, totalSeconds } = useCountdown(deadline);
   const [starting, setStarting] = useState(false);
   const roomCode = credentials.roomCode;
@@ -154,11 +157,6 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
         <>
           <Scoreboard game={game} />
           <div className="relative z-10 shrink-0 flex flex-col items-center gap-1 pb-2">
-            {game.revealedAnswer && (
-              <p className="text-on-surface-variant text-lg">
-                Answer: <span className="text-gold font-bold">{game.revealedAnswer}</span>
-              </p>
-            )}
             <p className="font-display font-bold uppercase tracking-widest text-secondary text-sm">
               {playerName(game, game.chooserId) ? `${playerName(game, game.chooserId)} picks the next clue` : "Waiting for a player"}
               {secondsLeft !== null && ` · ${secondsLeft}s`}
@@ -231,11 +229,36 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
         </div>
       )}
 
-      {game && game.phase === "ended" && (
+      {game && interlude && (
+        <ResultMoment moment={interlude} chooser={playerName(game, game.chooserId)} variant="tv" />
+      )}
+
+      {game && game.phase === "ended" && !interlude && (
         <WinnerRevealTV
           finalScores={Object.fromEntries(game.players.map((player) => [player.id, player.score]))}
           players={game.players.map((player) => ({ connId: player.id, playerName: player.name }))}
-        />
+        >
+          <div className="flex flex-wrap justify-center gap-4 mt-6">
+            <Button
+              variant="gold"
+              size="xl"
+              onClick={() => navigate(credentials.setId ? `/sets/${encodeURIComponent(credentials.setId)}/host-for-me` : "/quick")}
+              className="gap-3 font-display font-black uppercase tracking-wider rounded-2xl px-10"
+            >
+              <RotateCcw className="w-5 h-5" />
+              Play again
+            </Button>
+            <Button
+              variant="outline"
+              size="xl"
+              onClick={() => navigate("/")}
+              className="gap-3 font-display font-black uppercase tracking-wider rounded-2xl px-10"
+            >
+              <Home className="w-5 h-5" />
+              Main menu
+            </Button>
+          </div>
+        </WinnerRevealTV>
       )}
     </div>
   );

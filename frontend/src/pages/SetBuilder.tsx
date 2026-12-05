@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   ChevronLeft,
-  Tv2,
+  Check,
   Plus,
   X,
   Loader2,
@@ -318,17 +318,12 @@ export default function SetBuilder() {
         <Button
           variant="gold"
           size="lg"
-          disabled={!isComplete || generating || saving}
-          title={
-            !isComplete ? "Complete all questions before hosting" : undefined
-          }
-          onClick={() => navigate(`/sets/${setId}/host`)}
-          className={cn(
-            isComplete && "animate-[pulse-gold_3s_ease-in-out_infinite]",
-          )}
+          disabled={generating || saving}
+          title="Changes save automatically. Host or Host for me from My Sets."
+          onClick={() => navigate("/sets")}
         >
-          <Tv2 className="w-4 h-4" />
-          Host Game
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+          Save &amp; return to My Sets
         </Button>
       </div>
 
@@ -401,20 +396,21 @@ export default function SetBuilder() {
                 {gameSet.categories.map((cat) => (
                   <th
                     key={cat.slug}
-                    className="bg-board border-b-2 border-black/40 px-3 py-4 text-center"
+                    className="group/header relative bg-board border-b-2 border-black/40 px-5 pt-4 pb-3 text-center align-top"
                   >
-                    <div className="flex items-center justify-center gap-2 group/header">
-                      <span className="font-display font-bold text-xs text-white uppercase tracking-widest leading-tight">
+                    <button
+                      disabled={generating || saving || !!editingQ}
+                      onClick={() => deleteCategory(cat.slug)}
+                      className="absolute top-1.5 right-1.5 opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 text-white/30 hover:text-red-400 transition-all"
+                      title="Delete category"
+                      aria-label={`Delete ${cat.name}`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="min-h-[3rem] flex items-center justify-center">
+                      <span className="font-display font-bold text-xs text-white uppercase tracking-widest leading-tight break-words">
                         {cat.name}
                       </span>
-                      <button
-                        disabled={generating || saving || !!editingQ}
-                        onClick={() => deleteCategory(cat.slug)}
-                        className="opacity-0 group-hover/header:opacity-100 text-white/30 hover:text-red-400 transition-all shrink-0"
-                        title="Delete category"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                     <button
                       type="button"
