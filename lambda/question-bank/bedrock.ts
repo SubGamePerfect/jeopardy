@@ -109,6 +109,7 @@ Reject when any of these hold:
 - the answer is not the required kind, or the clue does not follow the required clue format;
 - it ignores a qualifier in the category name or MEANING (for "Streaming Shows", a show that first aired on broadcast or cable TV; for "90s Movies", a 1980s film);
 - a TIME RANGE is given and the question is about a different time;
+- RECENT is given and the answer is dated or old-fashioned for that subject (old criminal slang for an internet-slang category), unless the MEANING asks for its history;
 - it is unanswerable without missing context, has more than one correct answer ("one of the..."), asks for two things, uses subjective wording ("associated with"), or the answer is wrong, doubtful or likely outdated.
 Reply with a JSON array of [id, true|false] pairs, one per input question, in input order.`;
 
@@ -122,6 +123,7 @@ export async function checkFit(
   const payload = items.map((item, index) => ({ id: keys[index], q: item.clue.slice(0, 300), a: item.answer.slice(0, 80) }));
   const reply = extractJson(await model.converse(FIT_SYSTEM,
     `${categoryBrief(category.name, category.profile ?? { kind: 'topic', description: category.description, topics: [], answerTypes: [] })}` +
+    (category.profile?.modern ? '\nRECENT: players expect present-day examples of this subject.' : '') +
     `\n\nQUESTIONS:\n` +
     `${JSON.stringify(payload)}\n\nNow output the verdicts.`, { maxTokens: 12 * items.length + 100 }), '[');
   if (!Array.isArray(reply)) throw new ModelResponseError('Invalid fit verdicts');

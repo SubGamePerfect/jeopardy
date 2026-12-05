@@ -123,6 +123,17 @@ describe('fit check', () => {
     expect(await checkFit(model('```json\n[["q0", true], ["q1", false]]\n```'), { name: 'x', description: 'y' }, items)).toEqual(new Set(['a']));
     await expect(checkFit(model('[]'), { name: 'x', description: 'y' }, items)).rejects.toThrow();
   });
+
+  test('asks for present-day examples only in modern categories', async () => {
+    const profile: SeedProfile = { kind: 'topic', description: 'Slang terms', topics: [], answerTypes: [] };
+    const prompts = async (modern: boolean) => {
+      const client = model('[["q0", true], ["q1", true], ["q2", true]]');
+      await checkFit(client, { name: 'Urban Dictionary Terms', description: 'Slang terms', profile: { ...profile, modern } }, items);
+      return (client.converse as jest.Mock).mock.calls[0][1] as string;
+    };
+    expect(await prompts(true)).toContain('RECENT:');
+    expect(await prompts(false)).not.toContain('RECENT:');
+  });
 });
 
 function fakeDb(handlers: { usage?: Record<string, number> } = {}) {
