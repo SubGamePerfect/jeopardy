@@ -6,6 +6,7 @@ import { S3IndexStore, TopicBank } from '../question-bank/topic-bank';
 import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
 import { applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
 import { AnswerModel, bedrockAnswerModel } from './answer-judge';
+import { cachingAnswerModel } from './answer-cache';
 import { lookupQuickConnection } from './quick-connections';
 import { quickGamePublicState } from './quick-game';
 import { readQuickLobbyView } from './quick-lobby-view';
@@ -20,10 +21,10 @@ function topicBank(ddb: DynamoDBDocumentClient, bankTable: string): TopicBank {
 }
 
 let cachedAnswerModel: AnswerModel | undefined;
-function answerModel(): AnswerModel | undefined {
+function answerModel(ddb: DynamoDBDocumentClient, bankTable: string): AnswerModel | undefined {
   const modelId = process.env.ANSWER_JUDGE_MODEL_ID;
   if (!modelId) return undefined;
-  cachedAnswerModel ??= bedrockAnswerModel(new BedrockRuntimeClient({}), modelId);
+  cachedAnswerModel ??= cachingAnswerModel(ddb, bankTable, bedrockAnswerModel(new BedrockRuntimeClient({}), modelId), modelId);
   return cachedAnswerModel;
 }
 
@@ -88,6 +89,6 @@ export async function handleQuickTransportMessage(
     throw new Error('Invalid quick game action');
   }
   const result = await applyQuickPlayerAction(ddb, gamesTable, bankTable, roomCode, connectionId, action, QUICK_TIMING, clock,
-    randomInt, action.type === 'answer' ? answerModel() : undefined);
+    randomInt, action.type === 'answer' ? answerModel(ddb, bankTable) : undefined);
   return { action: 'QUICK_ACTION_APPLIED', payload: { revision: result.revision } };
 }

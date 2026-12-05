@@ -80,13 +80,16 @@ A random private batch of 20 proposed SearchQA categories contains 100 clues.
 An automated format scan found parentheses in five canonical answers, leading
 articles in 18, and the word "now" in one clue. These are review hints, not
 validated error rates: parentheses and articles may be meaningful, and a
-time-dependent clue need not contain that word. Current automatic judging
-matches only the normalized canonical answer and explicitly accepted aliases;
-normalization equates typographic and straight apostrophes, quotation marks,
-and hyphens, but does not remove punctuation or infer missing names.
-it does not infer a shorter answer from parentheses or drop articles.
-Reviewers should exclude unsuitable clues rather than assume those variants
-will be accepted. None of the sampled assignments has been approved.
+time-dependent clue need not contain that word. Quick Game judging first uses
+a lenient deterministic matcher (punctuation, articles, question phrasing,
+Jr./Sr. suffixes, parenthetical qualifiers and small typos in longer answers).
+Responses it rejects go to a small Bedrock model. Model verdicts are cached in
+the question bank table (`ANSWERMATCH#` items): an acceptance is shared by every
+clue with the same unambiguous (multi-word or long) answer, while rejections
+and short single-word answers are cached for that clue only. Each model call is
+also logged as an `ANSWERJUDGE#<date>` item for alias review and evaluation.
+Reviewers should still exclude unsuitable clues rather than rely on the model.
+None of the sampled assignments has been approved.
 
 Another exploratory check of the seeded source sample found two answer problems.
 TriviaQA record `sfq_3401` spells the answer to an Underground Ernie clue
