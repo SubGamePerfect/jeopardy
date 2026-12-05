@@ -1,5 +1,4 @@
 import { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } from '@aws-sdk/client-bedrock-runtime';
-import { ANSWER_TYPES, TOPICS } from './taxonomy';
 
 export interface ModelClient {
   /** Returns the model's text reply. `system` is cached by Bedrock when `cacheSystem` is set. */
@@ -59,67 +58,70 @@ export function extractJson(text: string, open: '[' | '{'): unknown {
 
 export interface SeedProfile {
   kind: 'topic' | 'wordplay';
+  /** One-sentence meaning shown to the player ("Katseye, the Los Angeles-based girl group"). */
   description: string;
   topics: string[];
   answerTypes: string[];
+  scope?: 'subject' | 'entity' | 'format';
+  entityTitle?: string;
+  clueFormat?: 'standard' | 'quote-speaker' | 'definition-term' | 'title-creator' | 'description-name';
+  answerType?: string;
+  timeConstraint?: { from: number; to: number };
+  modern?: boolean;
+  include?: string[];
+  exclude?: string[];
+  searchQueries?: string[];
+  formatHint?: string;
 }
 
-const TOPIC_IDS = new Set(TOPICS.map(topic => topic.id));
-const ANSWER_TYPE_IDS = new Set<string>(ANSWER_TYPES);
+const CLUE_FORMAT_TEXT: Record<NonNullable<SeedProfile['clueFormat']>, string> = {
+  standard: 'any clear trivia question',
+  'quote-speaker': 'the clue quotes something and the answer is who said or wrote it',
+  'definition-term': 'the clue gives a definition or usage and the answer is the term itself',
+  'title-creator': 'the clue names a work and the answer is its creator',
+  'description-name': 'the clue describes a specific thing and the answer is its name',
+};
 
-const SEED_SYSTEM = `You interpret category names typed by players of a Jeopardy-style trivia game.
-Given a category name (and sometimes example clues already in it), reply with one JSON object:
-{"kind": "topic" | "wordplay", "description": "<one sentence describing which trivia questions belong>", "topics": [topic ids], "answerTypes": [answer types]}
-
-kind: "wordplay" when the category depends on the form of the answers rather than their subject (rhymes, letters, puns, "before & after", anagrams, quotation-mark gimmicks); otherwise "topic".
-description: a plain sentence such as "Questions about planets, stars, astronauts and space exploration." Interpret the name the way a typical player would; for ambiguous names pick the most common meaning, using the example clues when given.
-topics: 1 to 4 ids copied exactly from TOPICS, most relevant first; [] if none fit.
-answerTypes: 0 to 3 values from ANSWER_TYPES if the category implies what the answers are (e.g. "Capital Cities" -> place.capital-city); otherwise [].
-
-ANSWER_TYPES: ${ANSWER_TYPES.join(', ')}
-
-TOPICS:
-${TOPICS.map(topic => `${topic.id}: ${topic.label}${topic.aliases?.length ? ` (${topic.aliases.join(', ')})` : ''}`).join('\n')}`;
-
-export async function interpretSeed(
-  model: ModelClient,
-  name: string,
-  examples: readonly { clue: string; answer: string }[] = [],
-): Promise<SeedProfile> {
-  const input = { name: name.slice(0, 80), examples: examples.slice(0, 4).map(example => ({
-    clue: example.clue.slice(0, 200), answer: example.answer.slice(0, 60),
-  })) };
-  const reply = extractJson(await model.converse(SEED_SYSTEM,
-    `CATEGORY:\n${JSON.stringify(input)}\n\nNow output the JSON object.`, { maxTokens: 300, cacheSystem: true }), '{');
-  const value = reply as Record<string, unknown>;
-  if (typeof value !== 'object' || value === null || typeof value.description !== 'string' || !value.description.trim()) {
-    throw new ModelResponseError('Invalid seed interpretation');
+/** Category rules shared by every prompt that judges or writes questions for a category. */
+export function categoryBrief(name: string, profile: SeedProfile): string {
+  const lines = [
+    `CATEGORY: ${JSON.stringify(name.slice(0, 120))}`,
+    `MEANING: ${profile.description}`,
+  ];
+  if (profile.answerType) lines.push(`EVERY ANSWER MUST BE: ${profile.answerType}`);
+  if (profile.clueFormat && profile.clueFormat !== 'standard') lines.push(`CLUE FORMAT: ${CLUE_FORMAT_TEXT[profile.clueFormat]}`);
+  if (profile.formatHint) lines.push(`PLAYER'S FORMAT HINT: ${profile.formatHint}`);
+  if (profile.timeConstraint) {
+    const { from, to } = profile.timeConstraint;
+    lines.push(`TIME RANGE: only events, releases or facts from ${from === to ? from : `${from}-${to}`}; the clue must say the year`);
   }
-  const ids = (list: unknown, allowed: Set<string>, limit: number) => Array.isArray(list)
-    ? [...new Set(list.filter((item): item is string => typeof item === 'string' && allowed.has(item)))].slice(0, limit)
-    : [];
-  return {
-    kind: value.kind === 'wordplay' ? 'wordplay' : 'topic',
-    description: value.description.trim().slice(0, 300),
-    topics: ids(value.topics, TOPIC_IDS, 4),
-    answerTypes: ids(value.answerTypes, ANSWER_TYPE_IDS, 3),
-  };
+  if (profile.include?.length) lines.push(`BELONGS, FOR EXAMPLE: ${profile.include.join('; ')}`);
+  if (profile.exclude?.length) lines.push(`DOES NOT BELONG: ${profile.exclude.join('; ')}`);
+  return lines.join('\n');
 }
 
-const FIT_SYSTEM = `You check whether trivia questions belong in a Jeopardy-style category chosen by a player.
-For each input question decide: would a typical player who picked this category agree the question clearly belongs in it? Questions that only mention the subject in passing do not belong. Also reject questions that are unanswerable without missing context, have a wrong or doubtful answer, or are likely outdated.
+const FIT_SYSTEM = `You are a strict editor checking whether trivia questions belong in a Jeopardy-style category chosen by a player.
+Accept a question only if a typical player who picked this category would immediately agree it is about the category's MEANING, the answer is the required kind, and the question is fair.
+Reject when any of these hold:
+- the subject appears only in passing, or the link to the category is loose or indirect;
+- it plays on a word in the category name with a different meaning (for "The Hunger Games", a beast that is "ravenous"; for "Katseye", facts about cats);
+- it is about the category's own concept or vocabulary instead of a real example (for "Urban Dictionary Terms", questions about the word "slang" or about slang dictionaries);
+- the answer is not the required kind, or the clue does not follow the required clue format;
+- a TIME RANGE is given and the question is about a different time;
+- it is unanswerable without missing context, has more than one correct answer ("one of the..."), asks for two things, uses subjective wording ("associated with"), or the answer is wrong, doubtful or likely outdated.
 Reply with a JSON array of [id, true|false] pairs, one per input question, in input order.`;
 
 export async function checkFit(
   model: ModelClient,
-  category: { name: string; description: string },
+  category: { name: string; description: string; profile?: SeedProfile },
   items: readonly { id: string; clue: string; answer: string }[],
 ): Promise<Set<string>> {
   if (!items.length) return new Set();
   const keys = items.map((_, index) => `q${index}`);
   const payload = items.map((item, index) => ({ id: keys[index], q: item.clue.slice(0, 300), a: item.answer.slice(0, 80) }));
   const reply = extractJson(await model.converse(FIT_SYSTEM,
-    `CATEGORY: ${JSON.stringify(category.name.slice(0, 80))}\nMEANING: ${category.description}\n\nQUESTIONS:\n` +
+    `${categoryBrief(category.name, category.profile ?? { kind: 'topic', description: category.description, topics: [], answerTypes: [] })}` +
+    `\n\nQUESTIONS:\n` +
     `${JSON.stringify(payload)}\n\nNow output the verdicts.`, { maxTokens: 12 * items.length + 100 }), '[');
   if (!Array.isArray(reply)) throw new ModelResponseError('Invalid fit verdicts');
   const verdicts = new Map<string, boolean>();

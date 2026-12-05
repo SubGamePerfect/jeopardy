@@ -62,6 +62,8 @@ export function curateQuestions(
         case 'quasar-t':
           question = parseQuasarTRecord(input.record, input.version);
           break;
+        default:
+          throw new SourceRecordError('Unsupported dataset');
       }
       if (question.sources[0].recordId !== input.recordId) throw new SourceRecordError('Source record ID mismatch');
       if (question.aliases.length && input.approvedAliases === undefined) {

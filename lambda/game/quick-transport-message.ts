@@ -3,6 +3,7 @@ import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 import { S3IndexStore, TopicBank } from '../question-bank/topic-bank';
+import { BedrockModelClient } from '../question-bank/bedrock';
 import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
 import { applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
 import { AnswerModel, bedrockAnswerModel } from './answer-judge';
@@ -16,7 +17,11 @@ import { QUICK_TIMING } from './quick-timing';
 
 let cachedBank: TopicBank | undefined;
 function topicBank(ddb: DynamoDBDocumentClient, bankTable: string): TopicBank {
-  cachedBank ??= new TopicBank(ddb, bankTable, new S3IndexStore(new S3Client({}), process.env.INDEX_BUCKET!));
+  const modelId = process.env.ANSWER_JUDGE_MODEL_ID;
+  // The board audit reuses the answer judge's text model; without it only deterministic checks run.
+  cachedBank ??= new TopicBank(ddb, bankTable, new S3IndexStore(new S3Client({}), process.env.INDEX_BUCKET!), {
+    ...(modelId ? { auditModel: new BedrockModelClient(new BedrockRuntimeClient({}), modelId, 'amazon.titan-embed-text-v2:0') } : {}),
+  });
   return cachedBank;
 }
 

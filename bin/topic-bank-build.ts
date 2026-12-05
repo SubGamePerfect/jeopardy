@@ -3,6 +3,7 @@
  * Builds, stages and activates a topic-index question bank (format topic-index-v1).
  *
  *   build    --prepared p.jsonl --labels l.jsonl --embeddings e.jsonl --version v --out dir
+ *            [--curation c.jsonl] [--eras eras.jsonl] [--sources triviaqa,quasar-t,opentdb]
  *   stage    --dir dir --bucket b               upload dir to s3://b/topic-index/<version>/
  *   activate --version v --bucket b --table t   verify the staged index, then point BANK/ACTIVE at it
  *   deactivate --table t                        mark the active bank unavailable
@@ -18,7 +19,7 @@ import { DynamoDBDocumentClient, GetCommand, PutCommand, TransactWriteCommand } 
 import { questionFingerprint, SourceReference } from '../lambda/question-bank/records';
 import { ANSWER_TYPES, TOPIC_IDS, TOPICS } from '../lambda/question-bank/taxonomy';
 import { ACTIVE_BANK_KEY } from '../lambda/question-bank/topic-bank';
-import { EMBEDDING_DIMENSIONS, encodeSource, IndexMeta, IndexRow, INDEX_FORMAT, quantize, TopicIndex } from '../lambda/question-bank/topic-index';
+import { AUDIENCES, Audience, EMBEDDING_DIMENSIONS, encodeSource, IndexMeta, IndexRow, INDEX_FORMAT, quantize, TopicIndex } from '../lambda/question-bank/topic-index';
 
 const PREVIOUS_BANK_KEY = { PK: 'BANK', SK: 'PREVIOUS' } as const;
 const BOARD_TOPIC_RANK = 3;
@@ -26,6 +27,7 @@ const CLEARED_SOURCES = ['triviaqa', 'quasar-t'];
 
 interface Prepared { id: string; clue: string; answer: string; aliases: string[]; sources: SourceReference[] }
 interface Label { id: string; topics: string[]; answerType: string; percentCorrect: number; displayAnswer: string; flags: string[] }
+interface EraLabel { id: string; era: number | null; audience: Audience }
 
 async function* jsonl<T>(path: string): AsyncGenerator<T> {
   const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
@@ -126,6 +128,10 @@ async function build(options: Record<string, string>): Promise<void> {
   }
   const labels = new Map<string, Label>();
   for await (const row of jsonl<Label & { error?: string }>(options.labels)) if (!('error' in row)) labels.set(row.id, row);
+  const eras = new Map<string, EraLabel>();
+  if (options.eras) {
+    for await (const row of jsonl<EraLabel & { error?: string }>(options.eras)) if (!('error' in row)) eras.set(row.id, row);
+  }
   const vectors = new Map<string, Float32Array>();
   for await (const row of jsonl<{ id: string; v: number[] }>(options.embeddings)) {
     if (row.v.length === EMBEDDING_DIMENSIONS) vectors.set(row.id, Float32Array.from(row.v));
@@ -181,6 +187,7 @@ async function build(options: Record<string, string>): Promise<void> {
   let displayChanged = 0;
   let cluesPolished = 0;
   let boardTagged = 0;
+  let eraLabeled = 0;
   const questions: IndexRow[] = kept.map(({ prepared, label, topicIdxs, vector, id, clue, answer }) => {
     for (let t = 0; t < topics.length; t++) {
       const centroid = centroids[t];
@@ -196,8 +203,15 @@ async function build(options: Record<string, string>): Promise<void> {
     if (clue !== prepared.clue) cluesPolished++;
     // Players may type the source spelling, so it stays an accepted alias.
     const aliases = answer === prepared.answer ? prepared.aliases : [...new Set([prepared.answer, ...prepared.aliases])].filter(alias => alias !== answer);
-    return [id, clue, answer, aliases, prepared.sources.map(encodeSource), topicIdxs,
+    const row: IndexRow = [id, clue, answer, aliases, prepared.sources.map(encodeSource), topicIdxs,
       answerTypeIndex.get(label.answerType)!, band, label.percentCorrect, board];
+    if (options.eras) {
+      const era = eras.get(prepared.id);
+      if (era) eraLabeled++;
+      const decade = Number.isInteger(era?.era) && era!.era! >= 1000 && era!.era! <= 2100 ? Math.floor(era!.era! / 10) * 10 : 0;
+      row.push(decade, era ? AUDIENCES.indexOf(era.audience) : -1);
+    }
+    return row;
   });
   const meta: IndexMeta = { format: INDEX_FORMAT, version: options.version, dimensions: EMBEDDING_DIMENSIONS, topics, answerTypes, questions };
   const vectorBytes = new Uint8Array(kept.length * EMBEDDING_DIMENSIONS);
@@ -208,7 +222,7 @@ async function build(options: Record<string, string>): Promise<void> {
   writeFileSync(join(options.out, 'vectors.i8'), vectorBytes);
   const pools = topics.map(topic => ({ topic, pool: index.boardPool(topic).length }));
   const report = {
-    version: options.version, sources, questions: questions.length, skipped, displayChanged, cluesPolished, boardTagged,
+    version: options.version, sources, questions: questions.length, skipped, displayChanged, cluesPolished, boardTagged, eraLabeled,
     bandCounts, bandByPercent: Object.fromEntries(bands),
     boardPools: pools.sort((a, b) => b.pool - a.pool),
   };

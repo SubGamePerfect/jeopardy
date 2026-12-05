@@ -2,6 +2,8 @@ import { parseSearchQaRecord } from '../lambda/question-bank/searchqa';
 import { parseQuasarTRecord } from '../lambda/question-bank/quasar';
 import { questionFingerprint, questionRevision } from '../lambda/question-bank/records';
 import { matchesAnswer } from '../lambda/game/answers';
+import { openTdbRejection, parseOpenTdbRecord } from '../lambda/question-bank/opentdb';
+import { prepareRecord } from '../bin/topic-bank-prepare';
 
 describe('trivia source adapters', () => {
   test('preserves SearchQA metadata without copying search snippets', () => {
@@ -62,6 +64,37 @@ describe('trivia source adapters', () => {
     expect(question.revision).toBe(questionRevision(clue, answer, []));
     expect(matchesAnswer(answer, question.answer)).toBe(true);
     expect(parseQuasarTRecord({ ...raw, question: clue, answer }, 'v1')).toEqual(question);
+  });
+
+  test('decodes Open Trivia DB items and keeps only those askable without their options', () => {
+    const encode = (text: string) => encodeURIComponent(text);
+    const item = (question: string, answer: string, type = 'multiple') => ({
+      type, difficulty: 'easy', category: encode('Entertainment: Music'),
+      question: encode(question), correct_answer: encode(answer), incorrect_answers: [encode('Other')],
+    });
+    const question = parseOpenTdbRecord(item('Which singer was featured in Avicii\'s "Wake Me Up"?', 'Aloe Blacc'), 'opentdb-1');
+    expect(question).toMatchObject({
+      clue: 'Which singer was featured in Avicii\'s "Wake Me Up"?', answer: 'Aloe Blacc',
+      sources: [{ dataset: 'opentdb', datasetVersion: 'opentdb-1' }],
+    });
+    expect(parseOpenTdbRecord(item('Which singer was featured in Avicii\'s "Wake Me Up"?', 'Aloe Blacc'), 'opentdb-1').sources[0].recordId)
+      .toBe(question.sources[0].recordId);
+    expect(parseOpenTdbRecord({ ...item('x', 'y'), question: 'Who sang &quot;Halo&quot;?', correct_answer: 'Beyonc%C3%A9' }, 'v'))
+      .toMatchObject({ clue: 'Who sang "Halo"?', answer: 'Beyoncé' });
+
+    expect(openTdbRejection(item('Which singer was featured in Avicii\'s "Wake Me Up"?', 'Aloe Blacc'))).toBeUndefined();
+    expect(openTdbRejection(item('The Sun is a star.', 'True', 'boolean'))).toBe('true-false');
+    for (const stem of ['Which of these is a woodwind instrument?', 'Which of the following was not a Beatle?',
+      'Gene Autry recorded all but which Christmas song?', 'Which planet is NOT a gas giant?',
+      'Which country was never part of the USSR?']) {
+      expect(openTdbRejection(item(stem, 'Answer'))).toBe('option-dependent');
+    }
+    expect(openTdbRejection(item('Which planets are gas giants?', 'All of the above'))).toBe('option-dependent');
+
+    expect(prepareRecord({ dataset: 'opentdb', version: 'v', record: item('Which of these is a woodwind?', 'Oboe') }))
+      .toEqual({ reason: 'option-dependent' });
+    expect(prepareRecord({ dataset: 'opentdb', version: 'v', record: item('Which Nirvana album had a naked baby on the cover?', 'Nevermind') }).question)
+      .toMatchObject({ answer: 'Nevermind', sources: [{ dataset: 'opentdb' }] });
   });
 
   test('rejects invalid source records', () => {

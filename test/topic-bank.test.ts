@@ -1,7 +1,8 @@
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, BatchGetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { assignSlots } from '../lambda/question-bank/assignment';
-import { checkFit, ModelClient } from '../lambda/question-bank/bedrock';
-import { generateGroundedQuestions } from '../lambda/question-bank/grounded';
+import { checkFit, ModelClient, SeedProfile } from '../lambda/question-bank/bedrock';
+import { gatherPassages, generateGroundedQuestions, pageviewPercent } from '../lambda/question-bank/grounded';
+import { Wikipedia } from '../lambda/question-bank/wikipedia';
 import { consumeGenerationQuota, RateLimitError, reportQuestion } from '../lambda/question-bank/limits';
 import { questionFingerprint } from '../lambda/question-bank/records';
 import { SeedMapper } from '../lambda/question-bank/seed-mapper';
@@ -14,13 +15,21 @@ function axis(...weights: [number, number][]): number[] {
   return vector;
 }
 
-interface Fixture { clue: string; answer: string; aliases?: string[]; topics: number[]; band: number; percent: number; board?: number; vector: number[] }
+interface Fixture {
+  clue: string; answer: string; aliases?: string[]; topics: number[]; band: number; percent: number; board?: number; vector: number[];
+  era?: number; audience?: number;
+}
 
 function buildIndex(fixtures: Fixture[], topics = ['science.space', 'geo.rivers']) {
-  const questions: IndexRow[] = fixtures.map((item, index) => [
-    questionFingerprint(item.clue, item.answer), item.clue, item.answer, item.aliases ?? [], [`triviaqa|fixture|${index}`],
-    item.topics, 0, item.band, item.percent, item.board ?? -1,
-  ]);
+  const labeled = fixtures.some(item => item.era !== undefined || item.audience !== undefined);
+  const questions: IndexRow[] = fixtures.map((item, index) => {
+    const row: IndexRow = [
+      questionFingerprint(item.clue, item.answer), item.clue, item.answer, item.aliases ?? [], [`triviaqa|fixture|${index}`],
+      item.topics, 0, item.band, item.percent, item.board ?? -1,
+    ];
+    if (labeled) row.push(item.era ?? 0, item.audience ?? -1);
+    return row;
+  });
   const vectors = new Uint8Array(fixtures.length * EMBEDDING_DIMENSIONS);
   fixtures.forEach((item, index) => vectors.set(new Uint8Array(quantize(item.vector).buffer), index * EMBEDDING_DIMENSIONS));
   const meta = { format: INDEX_FORMAT, version: 'v2', dimensions: EMBEDDING_DIMENSIONS, topics, answerTypes: ['person'], questions };
@@ -39,6 +48,36 @@ describe('topic index', () => {
     expect(() => TopicIndex.decode({ ...meta, questions: [[...meta.questions[0]].map((v, i) => i === 2 ? 'Amazon' : v)] }, vectors)).toThrow();
     expect(() => TopicIndex.decode(meta, vectors.slice(1))).toThrow();
     expect(() => TopicIndex.decode({ ...meta, version: 'a#b' }, vectors)).toThrow();
+  });
+
+  test('decodes optional era and audience columns and rejects invalid ones', () => {
+    const { meta, vectors, index } = buildIndex([{ ...riverFixture, era: 2010, audience: 1 }]);
+    expect(index.questions[0]).toMatchObject({ era: 2010, audience: 'pop-culture' });
+    expect(buildIndex([{ ...riverFixture, era: 0, audience: -1 }]).index.questions[0]).not.toHaveProperty('era');
+    expect(buildIndex([riverFixture]).index.questions[0]).not.toHaveProperty('audience');
+    const withColumn = (column: number, value: number) => ({ ...meta, questions: [meta.questions[0].map((v, i) => i === column ? value : v)] });
+    expect(() => TopicIndex.decode(withColumn(10, 2015), vectors)).toThrow();
+    expect(() => TopicIndex.decode(withColumn(11, 3), vectors)).toThrow();
+  });
+
+  test('party boards prefer modern and pop-culture questions and push specialist ones back; classic ignores labels', async () => {
+    const fixtures: Fixture[] = [0, 1, 2, 3, 4, 5].map(copy => ({
+      clue: `Label clue ${copy}`, answer: `Label answer ${copy}`, topics: [0], band: 1, percent: 90, board: 0, vector: axis([0, 1]),
+      ...[{ audience: 2 }, { audience: 2 }, { era: 2010, audience: 1 }, { era: 2000, audience: 1 }, { audience: 0 }, { audience: 0 }][copy],
+    }));
+    const { index } = buildIndex(fixtures);
+    const { db } = fakeDb({});
+    const order = async (difficulty: 'party' | 'classic') => {
+      const bank = new TopicBank(db, 'bank', { load: async () => index }, { random: () => 0 });
+      jest.spyOn(bank, 'active').mockResolvedValue(index);
+      jest.spyOn(bank, 'exclusions').mockResolvedValue(new Set());
+      const chosen = await bank.candidates({ id: 'v2#science.space', name: 'Space', slug: 'space' }, [100], 'u', difficulty);
+      return chosen.map(candidate => candidate.question.answer);
+    };
+    const party = await order('party');
+    expect(party.slice(0, 2).sort()).toEqual(['Label answer 2', 'Label answer 3']);
+    expect(party.slice(-2).sort()).toEqual(['Label answer 0', 'Label answer 1']);
+    expect((await order('classic')).slice(0, 2)).toEqual(['Label answer 0', 'Label answer 1']);
   });
 
   test('ranks by embedding similarity with topic bonuses and honours exclusions', () => {
@@ -122,17 +161,20 @@ describe('seed mapper', () => {
 
   test('fills each value with an accepted question near its difficulty band', async () => {
     const { mapper } = setup(user => JSON.stringify([...user.matchAll(/"id":"(q\d+)"/g)].map(match => [match[1], true])));
-    const result = await mapper.map({ name: 'Space', values: [100, 300, 500], userIds: ['u'], excludedIds: new Set() });
+    const result = await mapper.map({ name: 'Space', values: [100, 300, 500], userIds: ['u'], excludedIds: new Set(), difficulty: 'classic' });
     expect(result.missing).toEqual([]);
     expect(result.selected.map(item => [item.value, item.question.clue.split(' ')[2][0]])).toEqual([[100, '1'], [300, '3'], [500, '5']]);
     expect(result.categoryId).toMatch(/^v2#seed:/);
+    // Party plays each value one band easier.
+    const party = await mapper.map({ name: 'Space', values: [100, 300, 500], userIds: ['u'], excludedIds: new Set() });
+    expect(party.selected.map(item => [item.value, item.question.clue.split(' ')[2][0]])).toEqual([[100, '1'], [300, '2'], [500, '4']]);
   });
 
   test('marks values missing when the fit check rejects candidates and prefers questions the player has not seen', async () => {
     const seen = questionFingerprint('Space clue 2-0', 'Space answer 2-0');
     const { mapper } = setup(user => JSON.stringify([...user.matchAll(/"id":"(q\d+)","q":"([^"]+)"/g)]
       .map(match => [match[1], match[2].startsWith('Space clue 2')])), { [`QUESTION#${seen}|USER#u`]: 5 });
-    const result = await mapper.map({ name: 'Space', values: [200, 400], userIds: ['u'], excludedIds: new Set() });
+    const result = await mapper.map({ name: 'Space', values: [200, 400], userIds: ['u'], excludedIds: new Set(), difficulty: 'classic' });
     expect(result.selected.map(item => item.question.clue)).toEqual(['Space clue 2-1']);
     expect(result.missing).toEqual([400]);
   });
@@ -157,6 +199,28 @@ describe('seed mapper', () => {
       examples: [{ clue: 'Scar-headed wizard', answer: 'harry potter' }],
     });
     expect(result.selected.map(item => item.question.answer).sort()).toEqual(['Crookshanks', 'Professor Dumbledore']);
+  });
+
+  test('shortlists a distinct question ahead of near-duplicates of an earlier pick', async () => {
+    const clones: Fixture[] = Array.from({ length: 14 }, (_, i) => ({
+      clue: `Clone clue ${i}`, answer: `Clone answer ${i}`, topics: [0], band: 1, percent: 90, vector: axis([0, 1], [1, 0.01 * i]),
+    }));
+    const distinct: Fixture = { clue: 'Distinct clue', answer: 'Distinct answer', topics: [0], band: 1, percent: 90, vector: axis([0, 0.6], [3, 0.8]) };
+    const { index } = buildIndex([...clones, distinct]);
+    const { db } = fakeDb({});
+    const bank = new TopicBank(db, 'bank', { load: async () => index });
+    jest.spyOn(bank, 'active').mockResolvedValue(index);
+    const shortlisted: string[] = [];
+    const converse = jest.fn(async (system: string, user: string) => {
+      if (system.includes('interpret')) return JSON.stringify({ kind: 'topic', description: 'Space', topics: [], answerTypes: [] });
+      const ids = [...user.matchAll(/"q":"([^"]+)"/g)].map(match => match[1]);
+      shortlisted.push(...ids);
+      return JSON.stringify(ids.map((_, i) => [`q${i}`, true]));
+    });
+    const mapper = new SeedMapper(bank, { converse, embed: jest.fn(async () => axis([0, 1])) }, db, 'bank', { random: () => 0.5 });
+    await mapper.map({ name: 'Space', values: [100], userIds: ['u'], excludedIds: new Set(), difficulty: 'classic' });
+    expect(shortlisted.slice(0, 2)).toEqual(['Clone clue 0', 'Distinct clue']);
+    expect(shortlisted).toHaveLength(12);
   });
 
   test('caches seed profiles and returns wordplay seeds as entirely missing', async () => {
@@ -224,33 +288,52 @@ describe('index build helpers', () => {
 });
 
 describe('grounded generation', () => {
-  const text = 'Cluedo is a murder mystery game for three to six players. Monopoly was first published by Parker Brothers in 1935. ' +
-    'Chess is played on a board of 64 squares and has been played for centuries in many countries around the world.';
+  const intro = 'Cluedo is a murder mystery game for three to six players. Monopoly was first published by Parker Brothers in 1935.';
+  const history = 'Chess is played on a board of 64 squares and has been played for centuries in many countries around the world.';
+  const extract = `${intro}\n== History ==\n${history}\n== References ==\nCluedo reference list that must never be used as a passage at all.`;
   const fetcher = jest.fn(async (url: string) => ({
     ok: true, status: 200,
-    json: async () => url.includes('list=search')
-      ? { query: { search: [{ pageid: 1 }] } }
-      : { query: { pages: [{ title: 'Board game', fullurl: 'https://en.wikipedia.org/wiki/Board_game', extract: text }] } },
+    json: async () => url.includes('generator=search')
+      ? { query: { pages: [{ index: 1, title: 'Board game', fullurl: 'https://en.wikipedia.org/wiki/Board_game' }] } }
+      : url.includes('prop=extracts')
+        ? { query: { pages: [{ title: 'Board game', fullurl: 'https://en.wikipedia.org/wiki/Board_game', extract }] } }
+        : { query: { pages: [{ title: 'Cluedo', pageviews: { a: 300_000 } }] } },
   }));
-  const draft = (clue: string, answer: string, evidence: string, percentCorrect = 80) => ({ clue, answer, page: 1, evidence, percentCorrect });
+  const wikipedia = new Wikipedia(fetcher);
+  const profile: SeedProfile = { kind: 'topic', description: 'Questions about board games.', topics: [], answerTypes: [] };
+  const draft = (clue: string, answer: string, evidence: string, passage: number, percentCorrect = 80) =>
+    ({ clue, answer, passage, evidence, percentCorrect });
 
-  test('keeps only screened, verified drafts and retries after a malformed reply', async () => {
+  test('reads article sections but skips reference lists', async () => {
+    const passages = await gatherPassages(wikipedia, 'Board Games', profile, () => 0);
+    expect(passages.map(passage => passage.heading)).toEqual(['Introduction', 'History']);
+  });
+
+  test('keeps only screened, verified drafts, retries after a malformed reply and returns extras as reserves', async () => {
     const replies = [
       '[{"clue": "unterminated',
       JSON.stringify([
-        draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.'),
-        draft('This kind of thing is what you play Cluedo and Monopoly on.', 'Board game', 'Cluedo is a murder mystery game for three to six players.'),
-        draft('As of today, this game was published by Parker Brothers in 1935.', 'Monopoly', 'Monopoly was first published by Parker Brothers in 1935.'),
-        draft('This game is played on a board of 64 squares by two people.', 'Chess', 'Chess is played on a board of 64 squares.'),
-        draft('This game is said to have been invented by aliens long ago.', 'Go', 'Go was invented by aliens.'),
+        draft('This murder mystery game is played by three to six players.', 'Cluedo', 'Cluedo is a murder mystery game for three to six players.', 1),
+        draft('This kind of thing is what you play Cluedo and Monopoly on.', 'Board game', 'Cluedo is a murder mystery game for three to six players.', 1),
+        draft('As of today, this game was published by Parker Brothers in 1935.', 'Monopoly', 'Monopoly was first published by Parker Brothers in 1935.', 1),
+        draft('This game is played on a board of 64 squares by two people.', 'Chess', 'Chess is played on a board of 64 squares.', 2, 30),
+        draft('Name one of the games played on a board of 64 squares.', 'Checkers', 'Chess is played on a board of 64 squares.', 2),
+        draft('This game is said to have been invented by aliens long ago.', 'Go', 'Go was invented by aliens.', 2),
       ]),
-      '[[0, true], [1, false]]',
-      '[]',
+      '[[0, true], [1, true]]',
     ];
     const model: ModelClient = { converse: jest.fn(async () => replies.shift()!), embed: jest.fn() };
-    const out = await generateGroundedQuestions(model, fetcher, { name: 'Board Games', description: 'Questions about board games.' }, [100, 500]);
-    expect(out.map(question => [question.value, question.answer])).toEqual([[100, 'Cluedo']]);
-    expect(out[0]).toMatchObject({ sourceTitle: 'Board game', sourceUrl: 'https://en.wikipedia.org/wiki/Board_game' });
+    const out = await generateGroundedQuestions(model, wikipedia, { name: 'Board Games', profile }, [100],
+      { difficulty: 'classic', random: () => 0 });
+    expect(out.selected.map(question => [question.value, question.answer])).toEqual([[100, 'Cluedo']]);
+    expect(out.selected[0]).toMatchObject({ sourceTitle: 'Board game', sourceUrl: 'https://en.wikipedia.org/wiki/Board_game' });
+    expect(out.reserves.map(question => question.answer)).toEqual(['Chess']);
     expect(model.converse).toHaveBeenCalledTimes(3);
+  });
+
+  test('maps pageviews to a bounded percent-correct estimate', () => {
+    expect(pageviewPercent(0)).toBe(5);
+    expect(pageviewPercent(1_000_000)).toBeCloseTo(80, 0);
+    expect(pageviewPercent(1e12)).toBe(95);
   });
 });

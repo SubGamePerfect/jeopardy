@@ -7,6 +7,7 @@ import { capabilityDigest, newRoomCapability } from '../lambda/game/room-capabil
 import { createQuestionRecord } from '../lambda/question-bank/records';
 import { QUESTION_VALUES } from '../lambda/question-bank/selection';
 import { savedBoardCategories } from '../lambda/game/saved-board';
+import { parseQuickSettings } from '../lambda/game/quick-settings';
 
 const mockSend = jest.fn();
 jest.mock('@aws-sdk/lib-dynamodb', () => {
@@ -54,6 +55,25 @@ describe('quick start orchestration', () => {
     const transaction = mockSend.mock.calls.find(([command]) => command instanceof TransactWriteCommand)?.[0];
     expect(transaction.input.TransactItems[0].Update.ExpressionAttributeValues[':revision']).toBe(1);
     expect(transaction.input.TransactItems[1].ConditionCheck.ExpressionAttributeValues[':version']).toBe('v1');
+  });
+
+  test('draws generated boards at the room difficulty, defaulting older rooms to party', async () => {
+    const settings = { buzzSeconds: 30, answerSeconds: 40, stealSeconds: 15, wrongAnswerPenalty: true };
+    const spied = { ...bank, candidates: jest.fn(bank.candidates) };
+    for (const [quickSettings, expected] of [[{ ...settings, difficulty: 'classic' }, 'classic'], [settings, 'party']] as const) {
+      spied.candidates.mockClear();
+      mockSend.mockImplementation(async command => {
+        if (command instanceof GetCommand) return { Item: { ...room, quickSettings } };
+        if (command instanceof QueryCommand) return { Items: [{
+          playerId: 'player', name: 'Player', historyId: `BROWSER#${'a'.repeat(64)}`, ttl: room.ttl, connectionId: 'conn',
+        }] };
+        if (command instanceof TransactWriteCommand) return {};
+        throw new Error('Unexpected request');
+      });
+      await startQuickLobby(db, 'games', 'bank', spied, 'ABCD', display, timing, () => 1000, upper => upper - 1);
+      expect(spied.candidates.mock.calls.every(call => (call as unknown[])[3] === expected)).toBe(true);
+    }
+    expect(() => parseQuickSettings({ ...settings, difficulty: 'impossible' })).toThrow();
   });
 
   test('never writes a start if display authorization fails', async () => {

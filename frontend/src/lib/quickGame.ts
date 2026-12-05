@@ -13,6 +13,8 @@ export interface QuickSettings {
   answerSeconds: number;
   stealSeconds: number;
   wrongAnswerPenalty: boolean;
+  /** Generated boards only. */
+  difficulty?: "party" | "classic";
 }
 
 function clamp(value: number, min: number, max: number): number {

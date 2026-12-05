@@ -126,6 +126,12 @@ export default function Home() {
       <p className="mt-10 text-outline/50 text-xs tracking-widest uppercase">
         No account needed to play · Free to host
       </p>
+      <p className="mt-3 text-outline/40 text-[11px]">
+        Some questions adapted from{' '}
+        <a href="https://opentdb.com" target="_blank" rel="noreferrer" className="underline hover:text-outline">Open Trivia DB</a>
+        {' '}under{' '}
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" className="underline hover:text-outline">CC BY-SA 4.0</a>
+      </p>
     </div>
   );
 }

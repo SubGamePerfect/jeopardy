@@ -1,11 +1,14 @@
 import { Timing } from './quick-session';
 import { QUICK_TIMING } from './quick-timing';
+import { Difficulty, DIFFICULTIES } from '../question-bank/selection';
 
 export interface QuickSettings {
   buzzSeconds: number;
   answerSeconds: number;
   stealSeconds: number;
   wrongAnswerPenalty: boolean;
+  /** Generated boards only; rooms created before this setting default to party. */
+  difficulty?: Difficulty;
 }
 
 const LIMITS = {
@@ -18,7 +21,8 @@ export function parseQuickSettings(value: unknown): QuickSettings {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid quick game settings');
   const input = value as Record<string, unknown>;
   const keys = Object.keys(input);
-  if (keys.length !== 4 || !keys.every(key => key in LIMITS || key === 'wrongAnswerPenalty')) {
+  const optional = 'difficulty' in input ? 1 : 0;
+  if (keys.length !== 4 + optional || !keys.every(key => key in LIMITS || key === 'wrongAnswerPenalty' || key === 'difficulty')) {
     throw new Error('Invalid quick game settings');
   }
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
@@ -28,11 +32,13 @@ export function parseQuickSettings(value: unknown): QuickSettings {
     }
   }
   if (typeof input.wrongAnswerPenalty !== 'boolean') throw new Error('Invalid quick game settings');
+  if (optional && !DIFFICULTIES.includes(input.difficulty as Difficulty)) throw new Error('Invalid quick game settings');
   return {
     buzzSeconds: input.buzzSeconds as number,
     answerSeconds: input.answerSeconds as number,
     stealSeconds: input.stealSeconds as number,
     wrongAnswerPenalty: input.wrongAnswerPenalty,
+    ...(optional ? { difficulty: input.difficulty as Difficulty } : {}),
   };
 }
 
