@@ -62,7 +62,7 @@ Reply with one JSON object:
  "topics": [<topic ids>], "answerTypes": [<answer types>]}
 
 Rules:
-- scope "entity": the name refers to one specific thing (band, group, franchise, show, film, game, app, person, team, company, event). Every question must be about that thing (its members, works, characters, history, records), never about the everyday meaning of words in its name. Example: "Katseye" is the girl group, not cats or eyes; "The Hunger Games" is the Suzanne Collins franchise, not hunger or famine.
+- scope "entity": the name refers to one specific thing (band, group, franchise, show, film, game, app, person, team, company, event). Every question must be about that thing (its members, works, characters, history, records), never about the everyday meaning of words in its name. Answers are things connected to it (a member, song, album, character, place or event), never the entity's own name. Example: "Katseye" is the girl group, not cats or eyes; "The Hunger Games" is the Suzanne Collins franchise, not hunger or famine.
 - scope "format": the name describes a kind of item or a question style rather than a subject, e.g. "Urban Dictionary Terms", "Famous Quotes", "Movie Taglines", "TikTok Trends". Questions must use real examples of those items. For slang or dictionary categories every clue gives a definition and the answer is the term itself (clueFormat "definition-term"); never ask about dictionaries, slang or language as subjects. For quotes the clue gives the quote and the answer is who said it ("quote-speaker"). For trends or memes the answer is the name of a specific trend, meme, dance, challenge or sound.
 - scope "subject": an ordinary subject area ("Space", "US Presidents").
 - A format hint from the player overrides your default clueFormat and answerType.
@@ -105,6 +105,13 @@ export function parseContract(reply: unknown, name: string, hint: string | undef
   }
   if (!timeConstraint && scope !== 'entity') timeConstraint = nameTimeHint(name);
   const queries = texts(value.searchQueries, 4, 120);
+  const subject = entityTitle ?? name.trim();
+  const modelType = typeof value.answerType === 'string' && value.answerType.trim() ? value.answerType.trim().slice(0, 160) : '';
+  // An entity's own type ("a girl group") would make every answer the entity itself, which is never playable.
+  // A player's format hint still decides the answer type; it only gains the exclusion.
+  const answerType = scope !== 'entity' ? modelType || 'a short fact'
+    : hint?.trim() && modelType ? `${modelType} (never ${subject} itself)`
+    : `a specific member, person, work, song, album, character, place or event connected to ${subject} (never ${subject} itself)`;
   return {
     kind: value.kind === 'wordplay' ? 'wordplay' : 'topic',
     description: meaning.trim().slice(0, 300),
@@ -113,7 +120,7 @@ export function parseContract(reply: unknown, name: string, hint: string | undef
     scope,
     ...(entityTitle ? { entityTitle } : {}),
     clueFormat: CLUE_FORMATS.includes(value.clueFormat as ClueFormat) ? value.clueFormat as ClueFormat : 'standard',
-    answerType: typeof value.answerType === 'string' && value.answerType.trim() ? value.answerType.trim().slice(0, 160) : 'a short fact',
+    answerType,
     ...(timeConstraint ? { timeConstraint } : {}),
     modern: value.modern === true || (timeConstraint?.to ?? 0) >= 2018,
     include: texts(value.include, 5, 80),

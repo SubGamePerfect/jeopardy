@@ -12,7 +12,7 @@ const OPTION_DEPENDENT = [
   /\bthe following\b/i,
   /\ball (?:but|except)\b/i,
   /\b(?:NOT|EXCEPT|LEAST|FALSE)\b/,
-  /\bwhich\b[^?]*\b(?:isn't|is not|wasn't|was not|aren't|are not|weren't|were not|doesn't|does not|didn't|did not|never)\b/i,
+  /\b(?:which|who|what|where)\b[^?]*\b(?:isn't|is not|wasn't|was not|aren't|are not|weren't|were not|doesn't|does not|didn't|did not|never)\b/i,
   /\b(?:listed|below|above|true or false|correct answer|these (?:answers|options|choices))\b/i,
 ];
 const OPTION_ANSWER = /^(?:all|none|both|neither)(?: of (?:the )?(?:above|these|them))?$/i;

@@ -86,7 +86,7 @@ describe('trivia source adapters', () => {
     expect(openTdbRejection(item('The Sun is a star.', 'True', 'boolean'))).toBe('true-false');
     for (const stem of ['Which of these is a woodwind instrument?', 'Which of the following was not a Beatle?',
       'Gene Autry recorded all but which Christmas song?', 'Which planet is NOT a gas giant?',
-      'Which country was never part of the USSR?']) {
+      'Which country was never part of the USSR?', 'In Romance of the Three Kingdoms, who was not a member of the Peach Garden Oath?']) {
       expect(openTdbRejection(item(stem, 'Answer'))).toBe('option-dependent');
     }
     expect(openTdbRejection(item('Which planets are gas giants?', 'All of the above'))).toBe('option-dependent');

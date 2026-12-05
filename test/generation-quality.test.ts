@@ -43,6 +43,16 @@ describe('category contract', () => {
     expect(parseContract({ meaning: 'x', scope: 'entity', entityTitle: 'Made Up' }, 'x', undefined, results).entityTitle).toBeUndefined();
   });
 
+  test('never lets an entity be its own answer, while keeping a player format hint', () => {
+    const results = [{ title: 'Katseye', description: 'Girl group', views: 900_000, url: 'https://en.wikipedia.org/wiki/Katseye' }];
+    const reply = { meaning: 'Katseye, the girl group.', scope: 'entity', entityTitle: 'Katseye', answerType: 'org.band' };
+    const plain = parseContract(reply, 'Katseye', undefined, results).answerType;
+    expect(plain).toContain('member');
+    expect(plain).toContain('never Katseye itself');
+    expect(parseContract({ ...reply, answerType: 'a song title' }, 'Katseye', 'answers are songs', results).answerType)
+      .toBe('a song title (never Katseye itself)');
+  });
+
   test('fills a missing time range from the name and marks recent ranges as modern', () => {
     const profile = parseContract({ meaning: 'Pop music of the 2010s.', clueFormat: 'bogus' }, "2010's Music", 'answer is the artist', []);
     expect(profile).toMatchObject({ timeConstraint: { from: 2010, to: 2019 }, modern: true, clueFormat: 'standard', formatHint: 'answer is the artist' });

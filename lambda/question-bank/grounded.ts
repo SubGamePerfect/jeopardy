@@ -101,6 +101,7 @@ export async function gatherPassages(
 
 const QUESTION_RULES = `- Exactly one correct answer: never "one of", "name one", "which two", "any of"; the answer is a single short name, title, place, number, date or term (not a sentence, list or two-part answer).
 - Make the answer type explicit in the clue ("This K-pop group...", "This 2024 song...", "This slang term meaning...").
+- The clue alone must single out the answer for a fan of the category: include a distinctive detail (a hit song, role, nickname, date or record). Never write vague clues that fit many people or works ("a singer who was among the top charts").
 - No subjective wording ("associated with", "best", "famous for") and no facts that will go stale (current, latest, records, totals, ages, "as of").
 - Write for players who have not read the passage; never refer to "the passage", "the article" or "this text".`;
 
@@ -112,7 +113,8 @@ Rules:
 ${QUESTION_RULES}
 - The answer appears in the evidence sentence and does not appear in the clue.
 - Cover different facets: use different passages and different people or works for each question, and never repeat an answer.
-- Spread difficulty to match the requested percentCorrect targets. Easy questions use the most famous facts.`;
+- Spread difficulty to match the requested percentCorrect targets. Easy questions use the most famous facts.
+- Prefer famous people, works and events. Skip names that only appear in passing in a list.`;
 
 const VERIFY_SYSTEM = `You are a strict editor fact-checking trivia questions for a party game against evidence sentences.
 Reply true only if all hold:
