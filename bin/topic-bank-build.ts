@@ -3,7 +3,7 @@
  * Builds, stages and activates a topic-index question bank (format topic-index-v1).
  *
  *   build    --prepared p.jsonl --labels l.jsonl --embeddings e.jsonl --version v --out dir
- *            [--curation c.jsonl] [--eras eras.jsonl] [--sources triviaqa,quasar-t,opentdb]
+ *            [--curation c.jsonl] [--eras eras.jsonl] [--board-fit fit.jsonl] [--sources triviaqa,quasar-t,opentdb]
  *   stage    --dir dir --bucket b               upload dir to s3://b/topic-index/<version>/
  *   activate --version v --bucket b --table t   verify the staged index, then point BANK/ACTIVE at it
  *   deactivate --table t                        mark the active bank unavailable
@@ -132,6 +132,13 @@ async function build(options: Record<string, string>): Promise<void> {
   if (options.eras) {
     for await (const row of jsonl<EraLabel & { error?: string }>(options.eras)) if (!('error' in row)) eras.set(row.id, row);
   }
+  // Board-pool questions a player would not expect under the category label stay searchable but leave the pool.
+  const misfits = new Set<string>();
+  if (options['board-fit']) {
+    for await (const row of jsonl<{ id: string; topic: string; fit?: boolean }>(options['board-fit'])) {
+      if (row.fit === false) misfits.add(`${row.id}\u0000${row.topic}`);
+    }
+  }
   const vectors = new Map<string, Float32Array>();
   for await (const row of jsonl<{ id: string; v: number[] }>(options.embeddings)) {
     if (row.v.length === EMBEDDING_DIMENSIONS) vectors.set(row.id, Float32Array.from(row.v));
@@ -187,6 +194,7 @@ async function build(options: Record<string, string>): Promise<void> {
   let displayChanged = 0;
   let cluesPolished = 0;
   let boardTagged = 0;
+  let boardMisfits = 0;
   let eraLabeled = 0;
   const questions: IndexRow[] = kept.map(({ prepared, label, topicIdxs, vector, id, clue, answer }) => {
     for (let t = 0; t < topics.length; t++) {
@@ -195,8 +203,10 @@ async function build(options: Record<string, string>): Promise<void> {
       for (let d = 0; d < EMBEDDING_DIMENSIONS; d++) dot += centroid[d] * vector[d];
       similarities[t] = dot;
     }
-    const board = boardTopicFor(topicIdxs, similarities);
+    const matched = boardTopicFor(topicIdxs, similarities);
+    const board = matched >= 0 && misfits.has(`${id}\u0000${topics[matched]}`) ? -1 : matched;
     if (board >= 0) boardTagged++;
+    else if (matched >= 0) boardMisfits++;
     const band = bands.get(label.percentCorrect)!;
     bandCounts[band - 1]++;
     if (answer !== prepared.answer) displayChanged++;
@@ -222,7 +232,7 @@ async function build(options: Record<string, string>): Promise<void> {
   writeFileSync(join(options.out, 'vectors.i8'), vectorBytes);
   const pools = topics.map(topic => ({ topic, pool: index.boardPool(topic).length }));
   const report = {
-    version: options.version, sources, questions: questions.length, skipped, displayChanged, cluesPolished, boardTagged, eraLabeled,
+    version: options.version, sources, questions: questions.length, skipped, displayChanged, cluesPolished, boardTagged, boardMisfits, eraLabeled,
     bandCounts, bandByPercent: Object.fromEntries(bands),
     boardPools: pools.sort((a, b) => b.pool - a.pool),
   };
