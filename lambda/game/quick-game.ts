@@ -52,7 +52,7 @@ function player(game: QuickGame, playerId: string): QuickPlayer {
   return found;
 }
 
-function activeQuestion(game: QuickGame): QuickQuestion {
+export function activeQuestion(game: QuickGame): QuickQuestion {
   const category = game.board.find(item => item.slug === game.active?.categorySlug);
   const question = category?.questions.find(item => item.value === game.active?.value);
   if (!question) throw new Error('Active question not found');
@@ -125,14 +125,14 @@ function rejectAnswer(game: QuickGame, playerId: string, random: ChooseRandom, p
 
 export function submitQuickAnswer(
   game: QuickGame, playerId: string, answer: string,
-  options: { random?: ChooseRandom; wrongAnswerPenalty?: boolean } = {},
+  options: { random?: ChooseRandom; wrongAnswerPenalty?: boolean; verdict?: boolean } = {},
 ): { game: QuickGame; correct: boolean } {
   if (game.phase !== 'answering' || game.buzzedPlayerId !== playerId) throw new Error('Player cannot answer');
   player(game, playerId);
   if (!answer.trim()) throw new Error('Answer is required');
   const question = activeQuestion(game);
   const random = options.random ?? randomInt;
-  const correct = matchesAnswer(answer, question.answer, question.aliases);
+  const correct = options.verdict ?? matchesAnswer(answer, question.answer, question.aliases);
   if (!correct) return { game: rejectAnswer(game, playerId, random, options.wrongAnswerPenalty ?? true), correct };
   const players = game.players.map(item => item.id === playerId ? { ...item, score: item.score + question.value } : item);
   return { game: resolve({ ...game, players }, playerId, random), correct };
