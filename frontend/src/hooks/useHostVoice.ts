@@ -24,6 +24,8 @@ function silentWav(): string {
   return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
 }
 
+type Line = { cue: Cue; rate: number; onEnd?: () => void };
+
 function snapshot(game: QuickState, interlude: QuickInterlude | null): HostSnapshot {
   return {
     phase: game.phase,
@@ -41,13 +43,19 @@ function snapshot(game: QuickState, interlude: QuickInterlude | null): HostSnaps
  */
 export function useHostVoice(
   credentials: QuickCredentials, game: QuickState | null, interlude: QuickInterlude | null, buzzOpensAt: number | null = null,
+  onCalloutDone?: (key: string) => void,
 ) {
   const enabled = !!credentials.host;
   const [sheet, setSheet] = useState<HostSheet | null>(null);
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
   const [blocked, setBlocked] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const queue = useRef<{ cue: Cue; rate: number }[]>([]);
+  const queue = useRef<Line[]>([]);
+  const playing = useRef<Line | null>(null);
+  /** Opens buzzing and starts the clue once the active callout ends (or can't play); safe to call more than once. */
+  const finishCallout = useRef<(() => void) | null>(null);
+  const calloutDone = useRef(onCalloutDone);
+  calloutDone.current = onCalloutDone;
   const heard = useRef(new Set<string>());
   const previous = useRef<HostSnapshot | null>(null);
   const sheetRef = useRef<HostSheet | null>(null);
@@ -71,6 +79,7 @@ export function useHostVoice(
     const player = element();
     const next = queue.current.shift();
     if (!next || mutedRef.current) return;
+    playing.current = next;
     heard.current.add(next.cue.url);
     player.src = next.cue.url;
     // A new src resets playbackRate to defaultPlaybackRate, so set both; pitch is preserved by default.
@@ -80,6 +89,8 @@ export function useHostVoice(
       if ((error as DOMException)?.name === "NotAllowedError") {
         setBlocked(true);
         queue.current = [];
+        playing.current = null;
+        next.onEnd?.();
       } else if ((error as DOMException)?.name !== "AbortError") {
         player.dispatchEvent(new Event("ended"));
       }
@@ -90,17 +101,18 @@ export function useHostVoice(
     if (clueTimer.current) clearTimeout(clueTimer.current);
     clueTimer.current = null;
     queue.current = [];
+    playing.current = null;
     const player = audio.current;
     if (player && !player.paused) player.pause();
   }, []);
 
-  const say = useCallback((cues: (Cue | undefined)[], interrupt = false, rate = 1) => {
+  const say = useCallback((cues: (Cue | undefined)[], interrupt = false, rate = 1, onEnd?: () => void) => {
     const lines = cues.filter((item): item is Cue => !!item);
     if (!enabled || mutedRef.current || !lines.length) return;
     if (interrupt) stop();
     const player = element();
     const busy = !player.paused && !player.ended;
-    queue.current.push(...lines.map(cue => ({ cue, rate })));
+    queue.current.push(...lines.map((cue, index) => ({ cue, rate, ...(index === lines.length - 1 && onEnd ? { onEnd } : {}) })));
     if (!busy) playNext();
   }, [element, enabled, playNext, stop]);
 
@@ -121,7 +133,10 @@ export function useHostVoice(
       const next = !current;
       localStorage.setItem(MUTE_KEY, next ? "1" : "0");
       mutedRef.current = next;
-      if (next) stop();
+      if (next) {
+        finishCallout.current?.();
+        stop();
+      }
       return next;
     });
     unlock();
@@ -130,7 +145,12 @@ export function useHostVoice(
   useEffect(() => {
     if (!enabled) return;
     const player = element();
-    player.onended = playNext;
+    player.onended = () => {
+      const done = playing.current;
+      playing.current = null;
+      done?.onEnd?.();
+      playNext();
+    };
     return () => {
       player.onended = null;
       player.pause();
@@ -181,16 +201,31 @@ export function useHostVoice(
         lastKey.current = event.key;
         stealSeen.current = false;
         introDeadline.current = null;
-        const clue = current?.clues[event.key];
+        const key = event.key;
+        const clue = current?.clues[key];
+        const callout = current?.callouts?.[key];
         const wait = (opensAtRef.current ?? 0) - Date.now();
         if (wait > 0) {
-          // The callout plays while the buzzer is closed; the clue starts as buzzing opens.
+          // The callout plays while the buzzer is closed. When it ends, the TV tells the server to open
+          // buzzing and the clue starts; the server's own estimate (`wait`) is only the fallback.
           stop();
-          say([current?.callouts?.[event.key]], false, current?.calloutRate ?? 1);
-          clueTimer.current = setTimeout(() => {
+          let finished = false;
+          const finish = () => {
+            if (finished) return;
+            finished = true;
+            if (finishCallout.current === finish) finishCallout.current = null;
+            if (clueTimer.current) clearTimeout(clueTimer.current);
             clueTimer.current = null;
+            calloutDone.current?.(key);
             say([clue], true);
-          }, wait);
+          };
+          finishCallout.current = finish;
+          if (!callout || mutedRef.current) {
+            finish();
+          } else {
+            clueTimer.current = setTimeout(finish, wait);
+            say([callout], false, current?.calloutRate ?? 1, finish);
+          }
         } else {
           say([clue], true);
         }

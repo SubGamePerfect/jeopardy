@@ -48,6 +48,11 @@ export function nameLine(template: string, name: string): string {
   return template.replace('{name}', plainSpeech(name, 32));
 }
 
-export function revealLine(answer: string): string {
-  return `It was... ${plainSpeech(answer, 120)}.`;
+const REVEAL_LEADS = ['It was...', 'The answer was...', 'We were looking for...', 'That would be...', 'The correct answer...'];
+
+/** The lead varies by clue (stable per clue, so the rendered clip is reusable). */
+export function revealLine(answer: string, seed = ''): string {
+  let hash = 0;
+  for (const char of seed) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return `${REVEAL_LEADS[hash % REVEAL_LEADS.length]} ${plainSpeech(answer, 120)}.`;
 }

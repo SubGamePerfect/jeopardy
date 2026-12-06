@@ -4,8 +4,34 @@ import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
 import { activeQuestion, quickGamePublicState } from './quick-game';
 import { AnswerModel, judgeAnswer } from './answer-judge';
 import { persistQuickTransition } from './quick-persistence';
-import { QuickAction, QuickSession, Timing, transitionQuickSession } from './quick-session';
+import { openQuickBuzzer, QuickAction, QuickSession, Timing, transitionQuickSession } from './quick-session';
 import { retryQuickConflict } from './quick-retry';
+
+/** The display (TV) reports that the host's category callout for this clue has finished playing. */
+export async function applyQuickCalloutDone(
+  ddb: DynamoDBDocumentClient, gamesTable: string, bankTable: string, roomCode: string, connectionId: string,
+  categorySlug: string, value: QuestionValue, timing: Timing, clock: () => number = Date.now,
+): Promise<{ revision: number }> {
+  if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/.test(roomCode) || !categorySlug || categorySlug.length > 100 ||
+      !QUESTION_VALUES.includes(value)) throw new Error('Invalid quick game action');
+  return retryQuickConflict(async () => {
+    const room = (await ddb.send(new GetCommand({
+      TableName: gamesTable, Key: { PK: `ROOM#${roomCode}`, SK: 'META' }, ConsistentRead: true,
+    }))).Item;
+    const now = clock();
+    if (!room || room.mode !== 'quick' || room.status !== 'active' || !room.quickSession ||
+        room.quickSession.revision !== room.quickRevision || !Array.isArray(room.quickHistoryIds)) {
+      throw new Error('Quick game is unavailable');
+    }
+    if (room.quickDisplayConnectionId !== connectionId) throw new Error('Display authorization required');
+    const session: QuickSession = room.quickSession;
+    const next = openQuickBuzzer(session, categorySlug, value, now, timing);
+    if (!next) return { revision: session.revision };
+    await persistQuickTransition(ddb, gamesTable, bankTable, roomCode, session.revision, next, [], room.ttl,
+      room.quickHistoryIds, now);
+    return { revision: next.revision };
+  });
+}
 
 export type QuickPlayerAction =
   | { type: 'select'; categorySlug: string; value: QuestionValue }

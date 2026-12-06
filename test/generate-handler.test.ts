@@ -144,6 +144,18 @@ describe('saved-set generation handler', () => {
     expect(await handler(event({ body: { name: '!!!' } }))).toMatchObject({ statusCode: 400 });
   });
 
+  test('a category hint steers generation but stays out of the title', async () => {
+    categories = [{ ...partial, hint: 'NASA and Soviet missions' }];
+    const handler = createGenerateHandler(deps);
+    const filled = JSON.parse(String((await handler(event({ slug: 'space-exploration' })) as { body: string }).body));
+    expect(profile).toHaveBeenLastCalledWith('Space exploration (NASA and Soviet missions)', expect.anything());
+    expect(filled.category).toMatchObject({ name: 'Space exploration', hint: 'NASA and Soviet missions' });
+    const created = JSON.parse(String((await handler(event({ body: { name: 'Katseye', hint: ' K-pop (girl) group ' } })) as { body: string }).body));
+    expect(map).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Katseye (K-pop girl group)' }));
+    expect(created.category).toMatchObject({ name: 'Katseye', slug: 'katseye', hint: 'K-pop (girl) group' });
+    expect(await handler(event({ body: { name: 'Katseye', hint: 'x'.repeat(201) } }))).toMatchObject({ statusCode: 400 });
+  });
+
   test('enforces the daily generation quota before calling the model', async () => {
     quotaFails = true;
     expect(await createGenerateHandler(deps)(event({ body: { name: 'Bridges' } }))).toMatchObject({ statusCode: 429 });
@@ -200,6 +212,69 @@ describe('saved-set generation handler', () => {
     const payload = JSON.parse(String((result as { body: string }).body));
     expect(payload.missingValues).toEqual([300]);
     expect(payload.category.questions.map((question: { value: number }) => question.value)).toEqual([100, 200, 400, 500]);
+  });
+
+  test('refills a slot the audit emptied with a grounded clue that does not cue the rest of the board', async () => {
+    deps.grounded = true;
+    const leaky = candidate('space', 300);
+    leaky.question = { ...leaky.question, clue: 'Yuri Gagarin flew on this spacecraft in 1961' };
+    map.mockImplementationOnce(async () => ({
+      profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
+      suggestions: [], selected: [candidate('space', 200), leaky, candidate('space', 400), candidate('space', 500)], missing: [], reserves: [],
+    }));
+    const extract = 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong. ' +
+      'Vostok 1 carried Yuri Gagarin into orbit in 1961. ' + 'More text. '.repeat(20);
+    fetcher.mockImplementation(async (url: string) => ({
+      ok: true, status: 200,
+      json: async () => url.includes('generator=search')
+        ? { query: { pages: [{ index: 1, title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11' }] } }
+        : url.includes('prop=extracts')
+          ? { query: { pages: [{ title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11', extract }] } }
+          : { query: { pages: [] } },
+    }));
+    replies = [
+      JSON.stringify([
+        { clue: 'This spacecraft carried Yuri Gagarin into orbit in 1961', answer: 'Vostok 1', passage: 1,
+          evidence: 'Vostok 1 carried Yuri Gagarin into orbit in 1961.', percentCorrect: 60 },
+        { clue: 'This astronaut commanded the first crewed Moon landing mission', answer: 'Neil Armstrong', passage: 1,
+          evidence: 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong.', percentCorrect: 60 },
+      ]),
+      '[[0, true]]',
+    ];
+    const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
+    const payload = JSON.parse(String((result as { body: string }).body));
+    expect(payload).toMatchObject({ missingValues: [], generatedCount: 1 });
+    expect(payload.category.questions[2]).toMatchObject({ value: 300, answer: 'Neil Armstrong' });
+  });
+
+  test('keeps topping up when a round writes nothing usable', async () => {
+    deps.grounded = true;
+    const leaky = candidate('space', 300);
+    leaky.question = { ...leaky.question, clue: 'Yuri Gagarin flew on this spacecraft in 1961' };
+    map.mockImplementationOnce(async () => ({
+      profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
+      suggestions: [], selected: [candidate('space', 200), leaky, candidate('space', 400), candidate('space', 500)], missing: [], reserves: [],
+    }));
+    const extract = 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong. ' +
+      'More text. '.repeat(20);
+    fetcher.mockImplementation(async (url: string) => ({
+      ok: true, status: 200,
+      json: async () => url.includes('generator=search')
+        ? { query: { pages: [{ index: 1, title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11' }] } }
+        : url.includes('prop=extracts')
+          ? { query: { pages: [{ title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11', extract }] } }
+          : { query: { pages: [] } },
+    }));
+    replies = [
+      '[]',
+      JSON.stringify([{ clue: 'This astronaut commanded the first crewed Moon landing mission', answer: 'Neil Armstrong', passage: 1,
+        evidence: 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong.', percentCorrect: 60 }]),
+      '[[0, true]]',
+    ];
+    const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
+    const payload = JSON.parse(String((result as { body: string }).body));
+    expect(payload).toMatchObject({ missingValues: [], generatedCount: 1 });
+    expect(payload.category.questions[2]).toMatchObject({ value: 300, answer: 'Neil Armstrong' });
   });
 
   test('swaps a clue the model audit flags for an unused reserve', async () => {

@@ -60,6 +60,6 @@ describe('host HTTP routes', () => {
     store(room(null, ['q200']));
     const resolved = await httpHandler(event('POST /quick/rooms/{roomCode}/host/reveal', { displayCapability: display, categorySlug: 'history', value: 200 }));
     expect(resolved).toMatchObject({ statusCode: 200 });
-    expect(render.mock.calls[0][1]).toBe('It was... Lincoln.');
+    expect(render.mock.calls[0][1]).toMatch(/\.\.\. Lincoln\.$/);
   });
 });

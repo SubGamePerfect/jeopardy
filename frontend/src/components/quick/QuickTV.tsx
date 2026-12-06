@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Home, Loader2, Play, RotateCcw, Sparkles, Volume2, VolumeX, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,11 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
   const { lobby, game, deadline, interlude, notice, error, connected, send, callout, buzzOpensAt } = useQuickGame(credentials);
   const navigate = useNavigate();
   const { secondsLeft, totalSeconds } = useCountdown(deadline);
-  const voice = useHostVoice(credentials, game, interlude, buzzOpensAt);
+  const calloutDone = useCallback((key: string) => {
+    const split = key.lastIndexOf(":");
+    send({ action: "QUICK_CALLOUT_DONE", categorySlug: key.slice(0, split), value: Number(key.slice(split + 1)) });
+  }, [send]);
+  const voice = useHostVoice(credentials, game, interlude, buzzOpensAt, calloutDone);
   const [starting, setStarting] = useState(false);
   const roomCode = credentials.roomCode;
   const connectedPlayers = lobby?.players.filter((player) => player.connected).length ?? 0;

@@ -38,6 +38,8 @@ interface Question {
 interface Category {
   name: string;
   slug: string;
+  /** Steers generation; shown only here in the editor, never to players. */
+  hint?: string;
   questions: Question[];
 }
 
@@ -50,6 +52,7 @@ interface GameSet {
 const VALUES: Question["value"][] = [100, 200, 300, 400, 500];
 
 const MAX_CATEGORY_NAME = 80;
+const MAX_CATEGORY_HINT = 200;
 
 function isGeneratedBoard(value: unknown): value is { categories: Category[]; repeatedParticipantHistory: boolean } {
   if (!value || typeof value !== "object" || !("categories" in value) ||
@@ -94,6 +97,7 @@ export default function SetBuilder() {
   const [qForm, setQForm] = useState({ clue: "", answer: "" });
   const [saveError, setSaveError] = useState("");
   const [newCatName, setNewCatName] = useState("");
+  const [newCatHint, setNewCatHint] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -117,7 +121,8 @@ export default function SetBuilder() {
     e.preventDefault();
     if (!newCatName.trim() || generating || saving || editingQ) return;
     const slug = slugify(newCatName);
-    const cat: Category = { name: newCatName.trim(), slug, questions: [] };
+    const hint = newCatHint.trim();
+    const cat: Category = { name: newCatName.trim(), slug, ...(hint ? { hint } : {}), questions: [] };
     setSaving(true);
     try {
       await apiFetch(`/sets/${setId}/categories`, {
@@ -128,6 +133,7 @@ export default function SetBuilder() {
         prev ? { ...prev, categories: [...prev.categories, cat] } : prev,
       );
       setNewCatName("");
+      setNewCatHint("");
       catInputRef.current?.focus();
     } catch (error) {
       setGenerationMessage(error instanceof Error ? error.message : "Could not add the category.");
@@ -161,8 +167,30 @@ export default function SetBuilder() {
     }
   }
 
-  async function generateCategory(options: { slug?: string; name?: string } = {}) {
-    const { slug, name } = options;
+  async function editHint(cat: Category) {
+    if (generating || saving || editingQ) return;
+    const input = window.prompt(
+      `What should "${cat.name}" be about? This steers generation and is never shown to players.`, cat.hint ?? "",
+    );
+    if (input === null) return;
+    const hint = input.replace(/\s+/g, " ").trim().slice(0, MAX_CATEGORY_HINT);
+    const updated: Category = { name: cat.name, slug: cat.slug, ...(hint ? { hint } : {}), questions: cat.questions };
+    setSaving(true);
+    try {
+      const saved = await apiFetch<Category>(`/sets/${setId}/categories/${cat.slug}`, {
+        method: "PUT",
+        body: JSON.stringify({ ...updated, expectedCategory: cat }),
+      });
+      setGameSet((prev) => prev ? { ...prev, categories: prev.categories.map((c) => c.slug === cat.slug ? saved : c) } : prev);
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : "Could not save the hint.", "board", true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function generateCategory(options: { slug?: string; name?: string; hint?: string } = {}) {
+    const { slug, name, hint } = options;
     const anchor = slug ? "board" : "panel";
     setGenerating(true);
     showMessage("", anchor, false);
@@ -177,14 +205,19 @@ export default function SetBuilder() {
         generatedCount?: number;
         repeatedParticipantHistory: boolean;
         interpretation?: string;
-      }>(path, { method: "POST", body: JSON.stringify({ ...(name ? { name } : {}), difficulty }) });
+      }>(path, {
+        method: "POST", body: JSON.stringify({ ...(name ? { name } : {}), ...(hint ? { hint } : {}), difficulty }),
+      });
       setGameSet((prev) => prev ? {
         ...prev,
         categories: slug
           ? prev.categories.map((cat) => cat.slug === slug ? result.category : cat)
           : [...prev.categories, result.category],
       } : prev);
-      if (name) setNewCatName("");
+      if (name) {
+        setNewCatName("");
+        setNewCatHint("");
+      }
       const interpreted = result.interpretation ? `Interpreted as: ${result.interpretation} ` : "";
       const missing = result.missingValues?.length
         ? `No good questions were found for ${result.missingValues.map((value) => `$${value}`).join(", ")}; add those yourself. ` : "";
@@ -447,6 +480,15 @@ export default function SetBuilder() {
                     </div>
                     <button
                       type="button"
+                      disabled={generating || saving || !!editingQ}
+                      onClick={() => void editHint(cat)}
+                      title="Describe what this category is about to steer generation. Players never see it."
+                      className="block mx-auto max-w-full text-[11px] italic text-white/45 hover:text-white/80 disabled:opacity-40 line-clamp-2 break-words"
+                    >
+                      {cat.hint ? `Hint: ${cat.hint}` : "+ Add hint"}
+                    </button>
+                    <button
+                      type="button"
                       disabled={generating || saving || !!editingQ || !VALUES.some((value) => {
                         const question = cat.questions.find((item) => item.value === value);
                         return !question || (!question.clue.trim() && !question.answer.trim());
@@ -521,7 +563,7 @@ export default function SetBuilder() {
         <p className="text-xs font-display font-bold uppercase tracking-widest text-on-surface-variant mb-3">
           Add Category
         </p>
-        <form onSubmit={addCategory} className="flex gap-2">
+        <form onSubmit={addCategory} className="flex flex-wrap gap-2">
           <Input
             ref={catInputRef}
             value={newCatName}
@@ -530,7 +572,17 @@ export default function SetBuilder() {
             maxLength={MAX_CATEGORY_NAME}
             aria-describedby="category-name-help"
             placeholder="e.g. Katseye, Famous Quotes, 2010s Music…"
-            className="flex-1"
+            className="flex-1 min-w-[12rem]"
+          />
+          <Input
+            value={newCatHint}
+            disabled={generating || saving || !!editingQ}
+            onChange={(e) => setNewCatHint(e.target.value)}
+            maxLength={MAX_CATEGORY_HINT}
+            aria-label="Category hint (optional)"
+            aria-describedby="category-name-help"
+            placeholder="Optional hint, e.g. K-pop girl group"
+            className="flex-1 min-w-[12rem]"
           />
           <Button type="submit" variant="board" disabled={!newCatName.trim() || generating || saving || !!editingQ}>
             <Plus className="w-4 h-4" />
@@ -542,7 +594,7 @@ export default function SetBuilder() {
           variant="outline"
           className="mt-3"
           disabled={generating || saving || !!editingQ}
-          onClick={() => void generateCategory(newCatName.trim() ? { name: newCatName.trim() } : {})}
+          onClick={() => void generateCategory(newCatName.trim() ? { name: newCatName.trim(), hint: newCatHint.trim() } : {})}
           title={newCatName.trim() ? "Create this category with five generated questions" : "Pick a random category with five questions"}
         >
           {generating
@@ -559,7 +611,7 @@ export default function SetBuilder() {
           Generate a 5-category game
         </Button>}
         <p id="category-name-help" className="text-xs text-on-surface-variant/50 mt-2">
-          Add a hint in parentheses to steer generation, like “Urban Dictionary Terms (give the definition, answer is the term)”.
+          The hint steers generation and is never shown to players, like “give the definition, answer is the term” for Urban Dictionary Terms.
           {newCatName.length > MAX_CATEGORY_NAME - 15 && ` ${newCatName.length}/${MAX_CATEGORY_NAME} characters.`}
         </p>
         <DifficultyToggle value={difficulty} onChange={setDifficulty} disabled={generating} className="mt-4 pt-4 border-t border-white/8" />

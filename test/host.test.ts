@@ -1,7 +1,9 @@
 import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { QuickGame } from '../lambda/game/quick-game';
-import { HOST_PACING, hostClueTiming, startQuickSession, transitionQuickSession, withHostPacing } from '../lambda/game/quick-session';
+import {
+  HOST_PACING, hostClueTiming, openQuickBuzzer, startQuickSession, transitionQuickSession, withHostPacing,
+} from '../lambda/game/quick-session';
 import { parseQuickSettings } from '../lambda/game/quick-settings';
 import { decideSpeakableNames } from '../lambda/question-bank/decisions';
 import { DecisionModel, JevError } from '../lambda/question-bank/jev';
@@ -91,6 +93,21 @@ describe('host settings and pacing', () => {
       .toThrow('Wait for the clue');
     const buzzed = transitionQuickSession('ABCD', selected, { type: 'buzz', playerId: 'p1' }, 10_000 + calloutMs, timing, () => 0).session;
     expect(buzzed.game.buzzedPlayerId).toBe('p1');
+  });
+
+  test('the TV opens buzzing as soon as the callout audio ends, ignoring stale or repeat reports', () => {
+    const timing = { chooseMs: 20_000, buzzMs: 30_000, answerMs: 40_000 };
+    const paced = withHostPacing(startQuickSession('ABCD', game(), 0, timing).session, 0, timing);
+    const selected = transitionQuickSession('ABCD', paced,
+      { type: 'select', playerId: 'p0', categorySlug: 'history', value: 200 }, 10_000, timing, () => 0).session;
+    expect(openQuickBuzzer(selected, 'history', 400, 11_000, timing)).toBeNull();
+    const opened = openQuickBuzzer(selected, 'history', 200, 11_000, timing)!;
+    expect(opened.revision).toBe(selected.revision + 1);
+    expect(opened.buzzOpensAt).toBe(11_000);
+    expect(opened.deadline).toBe(11_000 + hostClueTiming(selected.game).readMs + timing.buzzMs);
+    expect(openQuickBuzzer(opened, 'history', 200, 11_500, timing)).toBeNull();
+    expect(transitionQuickSession('ABCD', opened, { type: 'buzz', playerId: 'p1' }, 11_000, timing, () => 0)
+      .session.game.buzzedPlayerId).toBe('p1');
   });
 
   test('without a voiced host buzzing opens immediately', () => {

@@ -213,8 +213,9 @@ export function useQuickGame(credentials: QuickCredentials | null) {
             setInterlude(current => current?.until === payload.interlude?.until ? current : payload.interlude ?? null);
             const clue = payload.state.active ? `${payload.state.active.categorySlug}:${payload.state.active.value}` : null;
             const opensIn = Math.min(Math.max(payload.buzzOpensInMs ?? 0, 0), MAX_CALLOUT_MS);
-            // The first sync for a clue sets when it opens; later polls would only add their own latency.
-            setBuzzOpensAt(current => !clue ? null : current?.clue === clue ? current
+            // The first sync for a clue sets when it opens; later polls would only add their own latency,
+            // except that the TV can open it early once the host's callout has actually finished.
+            setBuzzOpensAt(current => !clue ? null : current?.clue === clue ? (opensIn > 0 ? current : null)
               : opensIn > 0 ? { clue, at: Date.now() + opensIn } : null);
           }
           setNotice(nextReplay.cursor === nextReplay.latestSequence ? nextReplay.notice : null);

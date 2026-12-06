@@ -70,6 +70,14 @@ describe('Jev fit check', () => {
     expect(model.prompts).toBe(0);
   });
 
+  it('drops only answers Jev judges older than a modern category, not those with an unsettled era', async () => {
+    const modern = { name: 'TikTok Trends', description: 'Viral TikTok trends', profile: {
+      kind: 'topic' as const, description: 'Viral TikTok trends', topics: [], answerTypes: [], modern: true,
+    } };
+    const model = textModel('[]', fakeJev(id => id.endsWith('dated') ? (id.startsWith('q1') ? 0.9 : 0.5) : 0.9));
+    await expect(checkFit(model, modern, items)).resolves.toEqual(new Set(['band']));
+  });
+
   it('falls back to the text model when Jev fails', async () => {
     const model = textModel('{"fits":["q1"]}', failingJev);
     await checkFit(model, category, items).catch(() => undefined);

@@ -96,7 +96,7 @@ export const httpHandler = async (event: APIGatewayProxyEventV2): Promise<APIGat
   const persona = hostPersona(sheet.host);
   if (!persona) return respond(404, { message: 'Host is not ready' });
   const host = hostDeps();
-  const text = revealLine(question.answer);
+  const text = revealLine(question.answer, question.id);
   if (await monthlyUsage(host) + text.length > host.monthlyCharacterLimit) return respond(429, { message: 'Host voice budget reached' });
   const line = await host.render(persona, text, `${roomCode}:reveal`);
   const cue = { url: line.url, ms: line.durationMs };

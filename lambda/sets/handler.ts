@@ -21,6 +21,7 @@ import { ddb, PutCommand, GetCommand, QueryCommand, DeleteCommand, UpdateCommand
 import { Category } from '../shared/types';
 
 const TABLE = process.env.SETS_TABLE!;
+const MAX_HINT_LENGTH = 200;
 
 function categoryFromClient(body: Category, previous?: Category): Category | undefined {
   if (!body || typeof body !== 'object' || !Array.isArray(body.questions) ||
@@ -28,9 +29,11 @@ function categoryFromClient(body: Category, previous?: Category): Category | und
       body.questions.some(question => !question || typeof question !== 'object' ||
         typeof question.clue !== 'string' || typeof question.answer !== 'string' ||
         ![100, 200, 300, 400, 500].includes(question.value)) ||
-      new Set(body.questions.map(question => question.value)).size !== body.questions.length) return undefined;
+      new Set(body.questions.map(question => question.value)).size !== body.questions.length ||
+      (body.hint !== undefined && (typeof body.hint !== 'string' || body.hint.length > MAX_HINT_LENGTH))) return undefined;
+  const hint = body.hint?.replace(/\s+/g, ' ').trim();
   return {
-    name: body.name, slug: body.slug,
+    name: body.name, slug: body.slug, ...(hint ? { hint } : {}),
     questions: body.questions.map(question => {
       const old = previous?.questions.find(item => item.value === question.value);
       return {

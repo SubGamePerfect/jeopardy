@@ -7,10 +7,14 @@ import { questionFingerprint, questionRevision } from './records';
 import { Difficulty, QuestionValue } from './selection';
 import { ArticleSection, Wikipedia } from './wikipedia';
 
-const MAX_PAGES = 5;
-const MAX_PASSAGES = 14;
+const MAX_PAGES = 7;
+const MAX_PASSAGES = 16;
 const MAX_PASSAGE_CHARS = 1500;
-const MAX_TOTAL_CHARS = 16_000;
+const MAX_TOTAL_CHARS = 20_000;
+const MAX_EXAMPLES = 4;
+// Lists are mostly tables, which the plain-text extract drops; one is enough for an overview.
+const MAX_LIST_PAGES = 1;
+const LIST_PAGE = /^(lists?|index|outline) of /i;
 
 /** Share of players expected to answer each value correctly. Party is gentler for casual groups. */
 export const TARGET_PERCENT: Record<Difficulty, Record<QuestionValue, number>> = {
@@ -34,9 +38,11 @@ export interface GroundedResult {
   reserves: GeneratedQuestion[];
   /** Why nothing was written, for the generation log. */
   empty?: 'no-passages' | 'no-drafts' | 'none-approved';
+  /** The passages read, so a follow-up round for the same category can skip Wikipedia. */
+  passages?: readonly Passage[];
 }
 
-interface Passage {
+export interface Passage {
   title: string;
   url: string;
   heading: string;
@@ -45,6 +51,11 @@ interface Passage {
 
 function normalized(value: string): string {
   return value.normalize('NFKC').toLocaleLowerCase('en-US').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** "The Descendants" and "Descendants (2015 film)" both reduce to "descendants". */
+function baseTitle(title: string): string {
+  return normalized(title.replace(/\s*\([^)]*\)\s*$/, '')).replace(/^(the|a|an) /, '');
 }
 
 function chunks(section: ArticleSection): Passage[] {
@@ -86,19 +97,28 @@ export async function gatherPassages(
   const titles: string[] = [];
   const excluded = new Set((profile.exclude ?? []).map(normalized));
   const addTitle = (title: string) => {
-    if (titles.length < MAX_PAGES && !titles.includes(title) && !excluded.has(normalized(title)) &&
-        !/\(disambiguation\)$/i.test(title)) titles.push(title);
+    // One page per name: "High School Musical" adds little after its franchise page, and "The Descendants" (2011)
+    // after "Descendants (2015 film)" is a different film entirely.
+    if (titles.length >= MAX_PAGES || titles.some(item => baseTitle(item) === baseTitle(title)) || excluded.has(normalized(title)) ||
+        /\(disambiguation\)$/i.test(title)) return;
+    if (LIST_PAGE.test(title) && titles.filter(item => LIST_PAGE.test(item)).length >= MAX_LIST_PAGES) return;
+    titles.push(title);
   };
   if (profile.entityTitle) addTitle(profile.entityTitle);
   const queries = profile.searchQueries?.length ? profile.searchQueries : [`${name} ${profile.description}`.slice(0, 200)];
-  // Broad subjects ("K Pop") need articles about famous examples (BTS, Blackpink), not only the overview page.
-  const examples = profile.scope === 'subject' ? (profile.include ?? []).slice(0, 3) : [];
+  // Broad subjects ("K Pop") and brands ("Disney Channel") need articles about famous examples (BTS, Hannah
+  // Montana), not only the overview page, so five clues can each come from a different subject. Searching the
+  // example with the category name finds the right "Descendants" among films of that name.
+  const examples = profile.scope === 'format' ? [] : (profile.include ?? []).slice(0, MAX_EXAMPLES);
   const [searches, exampleHits] = await Promise.all([
     Promise.all(queries.map(query => wikipedia.search(query, 2).catch(() => []))),
-    Promise.all(examples.map(example => wikipedia.search(example, 1).catch(() => []))),
+    Promise.all(examples.map(example =>
+      wikipedia.search(`${example.replace(/\s*\([^)]*\)\s*$/, '')} ${name}`, 3).catch(() => []))),
   ]);
-  const exampleTitles = exampleHits.flatMap((results, index) =>
-    results[0] && normalized(results[0].title) === normalized(examples[index]) ? [results[0].title] : []);
+  const exampleTitles = exampleHits.flatMap((results, index) => {
+    const match = results.find(result => baseTitle(result.title) === baseTitle(examples[index]));
+    return match ? [match.title] : [];
+  });
   // The best overview page, then the famous examples (overview pages yield definitional answers such as
   // "streaming television"), then each other query's best page before any query contributes twice.
   if (searches[0]?.[0]) addTitle(searches[0][0].title);
@@ -173,9 +193,23 @@ const STALE_CLUE = /\b(as of|currently|to date|so far|most recent|latest|the pas
 // Clues built from a list ("is listed among popular platforms") fit every item on that list.
 const LIST_CLUE = /\b(?:is|was|are|were) (?:listed|mentioned|included|named|cited|noted) (?:among|as one of|in a list|alongside)\b|\bamong (?:the )?(?:popular|many|several|other|various)\b/i;
 
+/** Answers and clues already on the board, which a new clue must neither name nor be named by. */
+interface BoardContext {
+  answers: readonly string[];
+  clues: readonly string[];
+}
+
 function screenDrafts(
   reply: unknown, passages: readonly Passage[], forbiddenAnswers: ReadonlySet<string>, name: string, profile: SeedProfile,
+  board: BoardContext = { answers: [], clues: [] },
 ): Draft[] {
+  const boardAnswers = board.answers.map(normalized).filter(key => key.length >= 4);
+  const boardClues = board.clues.map(clue => ` ${normalized(clue)} `);
+  // "This Hannah Montana star..." next to a kept "Hannah Montana" answer, or the reverse, gives one item away.
+  const cuesBoard = (clue: string, key: string) => {
+    const text = ` ${normalized(clue)} `;
+    return boardAnswers.some(answer => text.includes(` ${answer} `)) || boardClues.some(other => other.includes(` ${key} `));
+  };
   const singular = (text: string) => text.split(' ').map(word => word.replace(/(?<=[^s])s$/, '')).join(' ');
   const categoryWords = new Set(normalized(name).split(' ').map(singular));
   const restatesCategory = (key: string) => singular(key).split(' ').every(word => categoryWords.has(word));
@@ -198,7 +232,7 @@ function screenDrafts(
     const key = normalized(cleanAnswer);
     if (cleanClue.length < 20 || cleanClue.length > 250 || !key || cleanAnswer.length > 60 || answers.has(key) ||
         normalized(cleanClue).includes(key) || evidence.length < 20 || STALE_CLUE.test(cleanClue) || LIST_CLUE.test(cleanClue) ||
-        restatesCategory(key) || namesConcept(key, passage) || screenQuestion({ clue: cleanClue, answer: cleanAnswer }) ||
+        restatesCategory(key) || namesConcept(key, passage) || cuesBoard(cleanClue, key) || screenQuestion({ clue: cleanClue, answer: cleanAnswer }) ||
         !withinTimeRange({ clue: cleanClue, answer: cleanAnswer }, profile.timeConstraint) ||
         !normalized(passage.text).includes(normalized(evidence)) || !normalized(evidence).includes(key)) continue;
     answers.add(key);
@@ -314,21 +348,30 @@ export async function generateGroundedQuestions(
   wikipedia: Wikipedia,
   category: { name: string; profile: SeedProfile },
   values: readonly QuestionValue[],
-  options: { forbiddenAnswers?: readonly string[]; difficulty?: Difficulty; random?: () => number } = {},
+  options: {
+    forbiddenAnswers?: readonly string[];
+    /** Clues already on the board; drafts that name or are named by them are dropped. */
+    boardClues?: readonly string[];
+    difficulty?: Difficulty;
+    random?: () => number;
+    maxAttempts?: number;
+    passages?: readonly Passage[];
+  } = {},
 ): Promise<GroundedResult> {
   if (!values.length) return { selected: [], reserves: [] };
   const { name, profile } = category;
   const targets = TARGET_PERCENT[options.difficulty ?? 'party'];
-  const passages = await gatherPassages(wikipedia, name, profile, options.random);
+  const passages = options.passages ?? await gatherPassages(wikipedia, name, profile, options.random);
   if (!passages.length) return { selected: [], reserves: [], empty: 'no-passages' };
   const brief = categoryBrief(name, profile);
   const approvedPool: Draft[] = [];
   let verified: Draft[] = [];
   let drafted = 0;
   const used = new Set((options.forbiddenAnswers ?? []).map(normalized));
-  // Ask for extras so the board audit has reserves to swap in.
-  const wanted = values.length + 2;
-  for (let attempt = 0; attempt < 2 && verified.length < wanted; attempt++) {
+  const board = { answers: options.forbiddenAnswers ?? [], clues: options.boardClues ?? [] };
+  // Ask for extras so the board audit has reserves to swap in when it drops an enemy item.
+  const wanted = values.length + 3;
+  for (let attempt = 0; attempt < (options.maxAttempts ?? 2) && verified.length < wanted; attempt++) {
     const count = Math.min(12, 2 * (wanted - verified.length) + 1);
     const request = {
       count, percentCorrectTargets: values.map(value => targets[value]), avoidAnswers: [...used].slice(0, 40),
@@ -341,7 +384,7 @@ export async function generateGroundedQuestions(
     try {
       drafts = screenDrafts(extractJson(await model.converse(WRITE_SYSTEM,
         `${brief}\n\nINPUT:\n${JSON.stringify(request)}\n\nNow output exactly ${count} questions as a JSON array, each with a different answer, ` +
-        'drawing on as many different passages as possible.', { maxTokens: 300 * count + 300 }), '['), passages, used, name, profile);
+        'drawing on as many different passages as possible.', { maxTokens: 300 * count + 300 }), '['), passages, used, name, profile, board);
       if (!drafts.length) continue;
       drafted += drafts.length;
       // The verifier sees each cited passage once, so it can check details beyond the single evidence sentence.
@@ -364,11 +407,11 @@ export async function generateGroundedQuestions(
     });
     verified = compatibleDrafts(approvedPool);
   }
-  if (!verified.length) return { selected: [], reserves: [], empty: drafted ? 'none-approved' : 'no-drafts' };
+  if (!verified.length) return { selected: [], reserves: [], empty: drafted ? 'none-approved' : 'no-drafts', passages };
   await blendPageviews(wikipedia, verified);
   const assignment = assignSlots(values.length, verified.length + values.length, (slot, index) =>
     index >= verified.length ? 10_000 : Math.abs(verified[index].percentCorrect - targets[values[slot]]));
-  if (!assignment) return { selected: [], reserves: [] };
+  if (!assignment) return { selected: [], reserves: [], passages };
   const assigned = new Set<number>();
   const selected = assignment.flatMap((index, slot) => {
     const draft = verified[index];
@@ -379,5 +422,5 @@ export async function generateGroundedQuestions(
   const nearestValue = (percent: number) => values.reduce((best, value) =>
     Math.abs(targets[value] - percent) < Math.abs(targets[best] - percent) ? value : best, values[0]);
   const reserves = verified.flatMap((draft, index) => assigned.has(index) ? [] : [toQuestion(draft, nearestValue(draft.percentCorrect))]);
-  return { selected, reserves };
+  return { selected, reserves, passages };
 }

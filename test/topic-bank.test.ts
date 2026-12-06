@@ -338,6 +338,27 @@ describe('grounded generation', () => {
     expect(passages).toEqual([]);
   });
 
+  test('reads example articles for a brand, searched with the category name, and one page per title', async () => {
+    const searches: string[] = [];
+    const page = (title: string) => ({ title, fullurl: `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}` });
+    const brandFetcher = jest.fn(async (url: string) => {
+      const params = new URL(url).searchParams;
+      if (params.get('generator') === 'search') searches.push(params.get('gsrsearch')!);
+      return {
+        ok: true, status: 200,
+        json: async () => params.get('generator') === 'search'
+          ? { query: { pages: params.get('gsrsearch')!.startsWith('Descendants')
+            ? [{ index: 1, ...page('Descendants (2015 film)') }]
+            : [{ index: 1, ...page('Disney Channel') }, { index: 2, ...page('The Descendants') }] } }
+          : { query: { pages: [{ ...page(params.get('titles')!), extract: `${params.get('titles')} ${history}` }] } },
+      };
+    });
+    const brand: SeedProfile = { ...profile, scope: 'entity', entityTitle: 'Disney Channel', include: ['Descendants'] };
+    const passages = await gatherPassages(new Wikipedia(brandFetcher), 'Disney Channel Movies', brand, () => 0);
+    expect(searches).toContain('Descendants Disney Channel Movies');
+    expect([...new Set(passages.map(passage => passage.title))]).toEqual(['Disney Channel', 'Descendants (2015 film)']);
+  });
+
   test('keeps only screened, verified drafts, retries after a malformed reply and returns extras as reserves', async () => {
     const replies = [
       '[{"clue": "unterminated',

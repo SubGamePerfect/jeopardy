@@ -5,7 +5,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { S3IndexStore, TopicBank } from '../question-bank/topic-bank';
 import { BedrockModelClient } from '../question-bank/bedrock';
 import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
-import { applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
+import { applyQuickCalloutDone, applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
 import { AnswerModel, bedrockAnswerModel, jevAnswerModel } from './answer-judge';
 import { JEV_MODEL, jevFromEnvironment } from '../question-bank/jev';
 import { cachingAnswerModel } from './answer-cache';
@@ -90,6 +90,14 @@ export async function handleQuickTransportMessage(
       state: quickGamePublicState(started.session.game), revision: started.session.revision,
       deadline: started.session.deadline, repeatedParticipantHistory: started.repeatedParticipantHistory,
     } };
+  }
+  if (message.action === 'QUICK_CALLOUT_DONE') {
+    if (connection.role !== 'display' || typeof message.categorySlug !== 'string' || !isValue(message.value)) {
+      throw new Error('Invalid quick game action');
+    }
+    const result = await applyQuickCalloutDone(ddb, gamesTable, bankTable, roomCode, connectionId,
+      message.categorySlug, message.value, QUICK_TIMING, clock);
+    return { action: 'QUICK_ACTION_APPLIED', payload: { revision: result.revision } };
   }
   if (connection.role !== 'player') throw new Error('Player authorization required');
   let action: QuickPlayerAction;

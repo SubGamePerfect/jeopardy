@@ -76,12 +76,16 @@ const QUESTIONS = {
     type: 'noul',
     instructions: item('Is the answer the correct answer to this clue?', entry),
   }),
-  current: (path: string, entry: Item): JevQuestion => ({
+  // Asked relative to the category, so classic examples of a long-running brand ("High School Musical" for Disney
+  // Channel Original Movies) still fit while 2011's "Planking" does not fit TikTok Trends.
+  dated: (path: string, entry: Item): JevQuestion => ({
     type: 'noul',
-    instructions: item(`Would a player today see the answer as a present-day example of \`${path}.name\`?`, entry),
+    instructions: item(`Is the answer from an earlier era than the one \`${path}.meaning\` is about?`, entry),
     criteria: {
-      true: 'The answer became popular or relevant within roughly the last ten years.',
-      false: 'The answer is mainly known from an earlier era, or is an ordinary dictionary word.',
+      true: 'The category is about a recent era or platform, and the answer predates it, like 1990s slang in a category ' +
+        'about current slang, or an ordinary dictionary word in a slang category.',
+      false: 'The answer is from the era the category covers. A category with no particular era, like a long-running ' +
+        'channel, brand or genre, covers all its years.',
     },
   }),
   supported: (passage: string, entry: Item): JevQuestion => ({
@@ -179,7 +183,7 @@ function fitQuestions(prefix: string, path: string, category: CategoryState, ent
     [`${prefix}_correct`]: QUESTIONS.correct(entry),
     ...(category.answer_kind ? { [`${prefix}_kind`]: QUESTIONS.answerKind(path, entry) } : {}),
     ...(category.clue_format ? { [`${prefix}_format`]: QUESTIONS.clueFormat(path, entry) } : {}),
-    ...(modern ? { [`${prefix}_current`]: QUESTIONS.current(path, entry) } : {}),
+    ...(modern ? { [`${prefix}_dated`]: QUESTIONS.dated(path, entry) } : {}),
   };
   const fits = (answers: Parameters<typeof noul>[0]) => {
     const optional = (id: string) => questions[id] ? noul(answers, id) : 1;
@@ -188,7 +192,7 @@ function fitQuestions(prefix: string, path: string, category: CategoryState, ent
       noul(answers, `${prefix}_correct`) >= NO &&
       optional(`${prefix}_kind`) >= NO &&
       optional(`${prefix}_format`) >= NO &&
-      optional(`${prefix}_current`) >= NO;
+      !(questions[`${prefix}_dated`] && noul(answers, `${prefix}_dated`) >= YES);
   };
   return { questions, fits };
 }

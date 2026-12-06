@@ -50,6 +50,11 @@ export const HOST_PACING = {
   maxReadMs: 14000,
   /** Breath between the category callout and the clue, so the clue never starts on top of it. */
   calloutGapMs: 300,
+  /**
+   * The TV opens buzzing when the callout audio actually ends; this slack on the estimate is only the
+   * fallback for a display that never reports (closed tab, stalled audio).
+   */
+  calloutFallbackMs: 2500,
 } as const;
 
 export type QuickAction =
@@ -128,8 +133,27 @@ export function hostClueTiming(game: QuickGame): { calloutMs: number; readMs: nu
   if (!category || !question) return { calloutMs: 0, readMs: 0 };
   return {
     calloutMs: estimatedSpeechMs(clueCallout(category.name, question.value), CALLOUT_VOICE.msPerCharacter / CALLOUT_VOICE.playbackRate)
-      + HOST_PACING.calloutGapMs,
+      + HOST_PACING.calloutGapMs + HOST_PACING.calloutFallbackMs,
     readMs: Math.min(estimatedSpeechMs(clueBody(question.clue)), HOST_PACING.maxReadMs),
+  };
+}
+
+/**
+ * The display reports that the host finished calling out the given clue: buzzing opens now and the buzz
+ * timer restarts after the clue reading. Returns null when there's nothing to open (stale or already open).
+ */
+export function openQuickBuzzer(
+  session: QuickSession, categorySlug: string, value: QuestionValue, now: number, timing: Timing,
+): QuickSession | null {
+  timing = session.timing ?? timing;
+  validateTiming(now, timing);
+  const { game } = session;
+  if (!session.hostPacing || session.buzzOpensAt === undefined || now >= session.buzzOpensAt ||
+      game.phase !== 'buzzing' || game.failedPlayerIds.length ||
+      game.active?.categorySlug !== categorySlug || game.active.value !== value) return null;
+  return {
+    ...session, revision: session.revision + 1, buzzOpensAt: now,
+    deadline: deadline(game, now + hostClueTiming(game).readMs, timing),
   };
 }
 

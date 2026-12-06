@@ -22,8 +22,14 @@ import { Wikipedia, WikipediaUnavailableError } from '../question-bank/wikipedia
 const NEW_CATEGORY_PROBE_LIMIT = 20;
 const CATEGORY_READ_CONCURRENCY = 4;
 const MAX_NAME_LENGTH = 80;
+const MAX_HINT_LENGTH = 200;
 const MAX_EXAMPLES = 4;
 const AUDIT_DEADLINE_MS = 24_000;
+// A second grounded round for slots the audit emptied reuses the passages, so one write call (about 4-6 s) plus a
+// Jev audit fits when it starts by TOP_UP_BEFORE_MS; it is abandoned at TOP_UP_DEADLINE_MS.
+const TOP_UP_BEFORE_MS = 17_000;
+const TOP_UP_DEADLINE_MS = 22_000;
+const TOP_UP_ROUNDS = 3;
 
 export interface GenerateDeps {
   db: DynamoDBDocumentClient;
@@ -84,6 +90,7 @@ type Slot = AuditItem & { source: Source };
 
 interface GenerateBody {
   name?: string;
+  hint?: string;
   difficulty: Difficulty;
 }
 
@@ -96,9 +103,11 @@ function parseBody(body: string | undefined, isBase64Encoded: boolean): Generate
     return null;
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
-  const { name, difficulty } = parsed as { name?: unknown; difficulty?: unknown };
+  const { name, hint, difficulty } = parsed as { name?: unknown; hint?: unknown; difficulty?: unknown };
   if (difficulty !== undefined && !DIFFICULTIES.includes(difficulty as Difficulty)) return null;
-  const result: GenerateBody = { difficulty: (difficulty as Difficulty | undefined) ?? 'party' };
+  if (hint !== undefined && (typeof hint !== 'string' || hint.length > MAX_HINT_LENGTH)) return null;
+  const cleanHint = hint?.replace(/\s+/g, ' ').trim();
+  const result: GenerateBody = { difficulty: (difficulty as Difficulty | undefined) ?? 'party', ...(cleanHint ? { hint: cleanHint } : {}) };
   if (name === undefined) return result;
   if (typeof name !== 'string') return null;
   const trimmed = name.replace(/\s+/g, ' ').trim();
@@ -141,12 +150,12 @@ export function createGenerateHandler(deps: GenerateDeps) {
   /** Writes Wikipedia-grounded questions when enabled; failures leave the values to the bank. */
   async function grounded(
     name: string, profile: SeedProfile, values: QuestionValue[], avoidAnswers: string[], difficulty: Difficulty,
-    problems: string[],
+    problems: string[], boardClues: string[], topUp?: { passages?: GroundedResult['passages'] },
   ): Promise<GroundedResult> {
     if (!deps.grounded || !values.length) return { selected: [], reserves: [] };
     try {
       const result = await generateGroundedQuestions(deps.model, deps.wikipedia, { name, profile }, values,
-        { forbiddenAnswers: avoidAnswers, difficulty });
+        { forbiddenAnswers: avoidAnswers, boardClues, difficulty, ...(topUp ? { maxAttempts: 1, passages: topUp.passages } : {}) });
       if (result.empty) problems.push(`grounded-${result.empty}`);
       return result;
     } catch (error) {
@@ -189,7 +198,9 @@ export function createGenerateHandler(deps: GenerateDeps) {
     if (typeof userId !== 'string' || !setId) return response(400, { message: 'Invalid request.' });
     const isBoard = event.rawPath.endsWith('/generate-board');
     const body = parseBody(event.body, event.isBase64Encoded);
-    if (body === null) return response(400, { message: `Category names can be up to ${MAX_NAME_LENGTH} characters.` });
+    if (body === null) {
+      return response(400, { message: `Category names can be up to ${MAX_NAME_LENGTH} characters and hints up to ${MAX_HINT_LENGTH}.` });
+    }
     const requestedName = slug || isBoard ? undefined : body.name;
     const { difficulty } = body;
     const ownerKey = { PK: `USER#${userId}`, SK: `SET#${setId}` };
@@ -247,6 +258,9 @@ export function createGenerateHandler(deps: GenerateDeps) {
       let responseExtras: Record<string, unknown> = {};
       if (current || requestedName) {
         const name = current?.name ?? requestedName!;
+        const hint = body.hint ?? current?.hint;
+        // The hint steers generation the way a parenthetical in the name used to, without lengthening the title.
+        const subject = hint ? `${name} (${hint.replace(/[()]/g, '')})` : name;
         if (!current && existing.some(item => item.slug === slugify(name) || categoryNameKey(item.name) === categoryNameKey(name))) {
           return response(409, { message: 'This set already has a category with that name.' });
         }
@@ -262,7 +276,7 @@ export function createGenerateHandler(deps: GenerateDeps) {
         const kept = current?.questions.filter(question => !values.includes(question.value)) ?? [];
         const examples = kept.filter(question => question.clue.trim() && question.answer.trim())
           .slice(0, MAX_EXAMPLES).map(question => ({ clue: question.clue, answer: question.answer }));
-        const { profile } = await mapper.profile(name, examples);
+        const { profile } = await mapper.profile(subject, examples);
         const interpretation = profile.description;
         if (profile.kind === 'wordplay') {
           return response(422, {
@@ -273,46 +287,7 @@ export function createGenerateHandler(deps: GenerateDeps) {
         }
         const problems: string[] = [];
         const keptAnswers = kept.map(question => question.answer).filter(answer => answer.trim());
-        const request = { name, values, userIds: [userId], excludedIds, examples, orderByDifficulty: !current, difficulty };
-        // Recent topics are beyond the 2017-era bank, so modern categories write from Wikipedia first.
-        const modern = !!profile.modern;
-        let mapped;
-        let written: GroundedResult;
-        if (modern) {
-          [mapped, written] = await Promise.all([
-            mapper.map(request), grounded(name, profile, values, keptAnswers, difficulty, problems),
-          ]);
-        } else {
-          mapped = await mapper.map(request);
-          written = await grounded(name, profile, mapped.missing,
-            [...keptAnswers, ...mapped.selected.map(item => item.question.answer)], difficulty, problems);
-        }
         const group = current?.slug ?? slugify(name);
-        const writtenValues = new Set(written.selected.map(question => question.value));
-        const fromBank = mapped.selected.filter(item => !writtenValues.has(item.value));
-        const slots: Slot[] = [
-          ...written.selected.map((question): Slot => ({
-            key: `${group}:${question.value}`, group, value: question.value, clue: question.clue, answer: question.answer,
-            sourced: true, source: { kind: 'grounded', question },
-          })),
-          ...fromBank.map((candidate): Slot => ({
-            key: `${group}:${candidate.value}`, group, value: candidate.value, clue: candidate.question.clue,
-            answer: candidate.question.answer, aliases: candidate.question.aliases, source: { kind: 'bank', candidate },
-          })),
-        ];
-        const reservePool: Slot[] = [
-          ...written.reserves.map((question): Slot => ({
-            key: '', group, value: question.value, clue: question.clue, answer: question.answer,
-            sourced: true, source: { kind: 'grounded', question },
-          })),
-          ...[...mapped.selected.filter(item => writtenValues.has(item.value)), ...mapped.reserves].map((candidate): Slot => ({
-            key: '', group, value: candidate.value, clue: candidate.question.clue, answer: candidate.question.answer,
-            aliases: candidate.question.aliases, source: { kind: 'bank', candidate },
-          })),
-        ];
-        const reserves = new Map(slots.map(slot => [slot.key, [...reservePool]
-          .sort((a, b) => Math.abs(a.value - slot.value) - Math.abs(b.value - slot.value))
-          .map(reserve => ({ ...reserve, value: slot.value }))]));
         const locked: Slot[] = [
           ...kept.filter(question => question.clue.trim() && question.answer.trim()).map((question): Slot => ({
             key: `${group}:${question.value}`, group, value: question.value, clue: question.clue, answer: question.answer,
@@ -325,24 +300,99 @@ export function createGenerateHandler(deps: GenerateDeps) {
               answer: question.answer, aliases: question.bankOrigin?.aliases, locked: true, source: { kind: 'existing' },
             }))),
         ];
-        // Stay inside the 29 s Lambda/API limit: the model audit only gets the time that is left.
-        const auditBudget = Math.min(8000, AUDIT_DEADLINE_MS - (Date.now() - started));
-        const audit = await auditAndRepair([...locked, ...slots], reserves, {
-          model: auditBudget >= 2000 ? deps.model : undefined, modelTimeoutMs: auditBudget, onUnresolved: 'drop',
-          meanings: new Map([[group, `${name}: ${interpretation}`], ...existing.filter(category => category.slug !== group)
-            .map(category => [category.slug, category.name] as [string, string])]),
+        const groupClues = locked.filter(slot => slot.group === group).map(slot => slot.clue);
+        const request = { name: subject, values, userIds: [userId], excludedIds, examples, orderByDifficulty: !current, difficulty };
+        // Recent topics are beyond the 2017-era bank, so modern categories write from Wikipedia first.
+        const modern = !!profile.modern;
+        let mapped;
+        let written: GroundedResult;
+        if (modern) {
+          [mapped, written] = await Promise.all([
+            mapper.map(request), grounded(subject, profile, values, keptAnswers, difficulty, problems, groupClues),
+          ]);
+        } else {
+          mapped = await mapper.map(request);
+          written = await grounded(subject, profile, mapped.missing,
+            [...keptAnswers, ...mapped.selected.map(item => item.question.answer)], difficulty, problems,
+            [...groupClues, ...mapped.selected.map(item => item.question.clue)]);
+        }
+        const groundedSlot = (question: GeneratedQuestion, key = `${group}:${question.value}`): Slot => ({
+          key, group, value: question.value, clue: question.clue, answer: question.answer,
+          sourced: true, source: { kind: 'grounded', question },
         });
-        const final = audit.items.filter(item => !item.locked);
+        const bankSlot = (candidate: Candidate, key = `${group}:${candidate.value}`): Slot => ({
+          key, group, value: candidate.value, clue: candidate.question.clue, answer: candidate.question.answer,
+          aliases: candidate.question.aliases, source: { kind: 'bank', candidate },
+        });
+        const reservesFor = (slots: readonly Slot[], pool: readonly Slot[]) => new Map(slots.map(slot => [slot.key, [...pool]
+          .sort((a, b) => Math.abs(a.value - slot.value) - Math.abs(b.value - slot.value))
+          .map(reserve => ({ ...reserve, value: slot.value }))]));
+        const meanings = new Map([[group, `${subject}: ${interpretation}`], ...existing.filter(category => category.slug !== group)
+          .map(category => [category.slug, category.name] as [string, string])]);
+        const writtenValues = new Set(written.selected.map(question => question.value));
+        const slots: Slot[] = [
+          ...written.selected.map(question => groundedSlot(question)),
+          ...mapped.selected.filter(item => !writtenValues.has(item.value)).map(candidate => bankSlot(candidate)),
+        ];
+        const reservePool: Slot[] = [
+          ...written.reserves.map(question => groundedSlot(question, '')),
+          ...[...mapped.selected.filter(item => writtenValues.has(item.value)), ...mapped.reserves].map(candidate => bankSlot(candidate, '')),
+        ];
+        // Stay inside the 29 s Lambda/API limit: the model audit only gets the time that is left.
+        const auditBudget = () => Math.min(8000, AUDIT_DEADLINE_MS - (Date.now() - started));
+        let budget = auditBudget();
+        const audit = await auditAndRepair([...locked, ...slots], reservesFor(slots, reservePool), {
+          model: budget >= 2000 ? deps.model : undefined, modelTimeoutMs: budget, onUnresolved: 'drop', meanings,
+        });
+        let final = audit.items.filter(item => !item.locked);
+        const flags = [...audit.flags];
+        let swapped = audit.swapped;
+        let toppedUp = 0;
+        let topUpRounds = 0;
+        const auditedAtMs = Date.now() - started;
+        const unfilled = () => values.filter(value => !final.some(item => item.value === value));
+        // Slots the audit emptied (or the writer never filled) get more grounded rounds that know the whole board,
+        // instead of making the player press regenerate. Each round avoids every answer already drafted.
+        const tried = [...keptAnswers, ...[...slots, ...reservePool].map(item => item.answer)];
+        for (let round = 0; round < TOP_UP_ROUNDS && unfilled().length && deps.grounded && Date.now() - started < TOP_UP_BEFORE_MS; round++) {
+          let timer: NodeJS.Timeout | undefined;
+          const extra = await Promise.race([
+            grounded(subject, profile, unfilled(), tried, difficulty, problems, [...groupClues, ...final.map(item => item.clue)],
+              { passages: written.passages }),
+            new Promise<undefined>(resolve => {
+              timer = setTimeout(() => resolve(undefined), TOP_UP_DEADLINE_MS - (Date.now() - started));
+            }),
+          ]).finally(() => clearTimeout(timer));
+          topUpRounds++;
+          if (!extra) {
+            problems.push('top-up-timeout');
+            break;
+          }
+          tried.push(...[...extra.selected, ...extra.reserves].map(question => question.answer));
+          if (extra.selected.length) {
+            const extraSlots = extra.selected.map(question => groundedSlot(question));
+            budget = auditBudget();
+            const second = await auditAndRepair(
+              [...locked, ...final.map(item => ({ ...item, locked: true })), ...extraSlots],
+              reservesFor(extraSlots, extra.reserves.map(question => groundedSlot(question, ''))),
+              { model: budget >= 2000 ? deps.model : undefined, modelTimeoutMs: budget, onUnresolved: 'drop', meanings },
+            );
+            const added = second.items.filter(item => !item.locked);
+            toppedUp += added.length;
+            final = [...final, ...added];
+            flags.push(...second.flags);
+            swapped += second.swapped;
+          }
+        }
         selected = final.flatMap(item => item.source.kind === 'bank' ? [{ ...item.source.candidate, value: item.value as QuestionValue }] : []);
         const groundedFinal = final.flatMap(item => item.source.kind === 'grounded'
           ? [{ ...item.source.question, value: item.value as QuestionValue }] : []);
-        const filledValues = new Set(final.map(item => item.value));
-        missing = values.filter(value => !filledValues.has(value));
+        missing = unfilled();
         console.log(JSON.stringify({
-          type: 'generation_outcome', name, scope: profile.scope, modern, entity: profile.entityTitle ?? null,
-          bank: selected.length, grounded: groundedFinal.length, missing: missing.length, problems,
-          auditFlags: audit.flags.map(flag => ({ reason: flag.reason, key: flag.key, other: flag.other })),
-          swapped: audit.swapped, modelAudit: audit.modelChecked, latencyMs: Date.now() - started,
+          type: 'generation_outcome', name, hint: hint ?? null, scope: profile.scope, modern, entity: profile.entityTitle ?? null,
+          bank: selected.length, grounded: groundedFinal.length, toppedUp, topUpRounds, auditedAtMs, missing: missing.length, problems,
+          auditFlags: flags.map(flag => ({ reason: flag.reason, key: flag.key, other: flag.other })),
+          swapped, modelAudit: audit.modelChecked, latencyMs: Date.now() - started,
         }));
         if (missing.length === values.length) {
           if (problems.includes('wikipedia-unavailable') && !mapped.selected.length) {
@@ -354,7 +404,7 @@ export function createGenerateHandler(deps: GenerateDeps) {
           return response(422, {
             reason: 'no-questions', interpretation,
             message: `We read "${name}" as: ${interpretation} We couldn't find enough good questions for that. ` +
-              'Try a more specific name, or add a hint in parentheses, like "Katseye (K-pop girl group)".',
+              'Try a more specific name, or add a hint describing it, like "K-pop girl group" for Katseye.',
             suggestions: mapped.suggestions,
           });
         }
@@ -362,7 +412,7 @@ export function createGenerateHandler(deps: GenerateDeps) {
         generatedCount = groundedFinal.length;
         repeatedParticipantHistory = selected.some(item => item.participantLastUsedAt !== undefined);
         saved = {
-          name, slug: group,
+          name, slug: group, ...(hint ? { hint } : {}),
           questions: [...kept, ...selected.map(item => bankQuestion(item, bankVersion)), ...groundedFinal.map(groundedQuestion)]
             .sort((a, b) => a.value - b.value),
         };
