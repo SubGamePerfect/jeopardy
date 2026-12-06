@@ -15,6 +15,8 @@ export interface QuickSettings {
   wrongAnswerPenalty: boolean;
   /** Generated boards only. */
   difficulty?: "party" | "classic";
+  /** Voiced host id, or "none". */
+  host?: string;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -76,7 +78,8 @@ export function storedDisplayCredentials(roomCode: string): QuickCredentials | n
         typeof item.capability !== "string" || !TOKEN.test(item.capability)) return null;
     return { role: "display", roomCode, capability: item.capability,
       ...(typeof item.boardTitle === "string" ? { boardTitle: item.boardTitle } : {}),
-      ...(typeof item.setId === "string" ? { setId: item.setId } : {}) };
+      ...(typeof item.setId === "string" ? { setId: item.setId } : {}),
+      ...(typeof item.host === "string" ? { host: item.host } : {}) };
   } catch {
     return null;
   }
@@ -94,9 +97,28 @@ export async function createQuickRoom(
   if (!data || typeof data !== "object" || !("roomCode" in data) ||
       typeof data.roomCode !== "string" || !ROOM_CODE.test(data.roomCode)) throw new Error("Invalid room response.");
   const credentials = { role: "display" as const, roomCode: data.roomCode, capability,
-    ...(savedSet ? { boardTitle: savedSet.title, setId: savedSet.setId } : {}) };
+    ...(savedSet ? { boardTitle: savedSet.title, setId: savedSet.setId } : {}),
+    ...(settings.host && settings.host !== "none" ? { host: settings.host } : {}) };
   sessionStorage.setItem("quick-display-v1", JSON.stringify(credentials));
   return credentials;
+}
+
+/** The room's host cue sheet, or null when the host isn't prepared (yet). */
+export async function fetchHostSheet(credentials: QuickCredentials): Promise<unknown> {
+  try {
+    const data = await post(`/quick/rooms/${credentials.roomCode}/host`, { displayCapability: credentials.capability });
+    return data && typeof data === "object" && "sheet" in data ? data.sheet : null;
+  } catch (error) {
+    if (error instanceof QuickRequestError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Renders (or reuses) the host saying a resolved clue's answer. */
+export async function fetchHostReveal(credentials: QuickCredentials, categorySlug: string, value: number): Promise<unknown> {
+  const data = await post(`/quick/rooms/${credentials.roomCode}/host/reveal`,
+    { displayCapability: credentials.capability, categorySlug, value });
+  return data && typeof data === "object" && "cue" in data ? data.cue : null;
 }
 
 /**

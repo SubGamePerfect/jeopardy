@@ -10,6 +10,8 @@ export interface QuickCredentials {
   boardTitle?: string;
   /** The saved set a Host-for-me room was created from. */
   setId?: string;
+  /** Voiced host chosen at setup (display only). */
+  host?: string;
 }
 
 export interface QuickState {
@@ -35,7 +37,7 @@ export interface QuickInterlude {
 }
 
 /** Longest a result moment is shown, which bounds the effect of a skewed device clock. */
-const MAX_INTERLUDE_MS = 5000;
+const MAX_INTERLUDE_MS = 6000;
 
 type Lobby = { revision: number; players: { id: string; name: string; connected: boolean }[] };
 type Sync = { state: QuickState; revision: number; playerId: string | null; deadline: number | null;

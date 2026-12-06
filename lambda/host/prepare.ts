@@ -1,0 +1,203 @@
+import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { QuickGame } from '../game/quick-game';
+import { decideGoodPuns, decideSpeakableNames } from '../question-bank/decisions';
+import { DecisionModel } from '../question-bank/jev';
+import { RenderedLine } from './audio-store';
+import { clueKey, Cue, CueSheet, NAME_TEMPLATES, nameLine } from './cue-sheet';
+import { HostPersona, hostPersona } from './hosts';
+import { HOST_LIBRARY } from './library';
+import { fallbackIntro, GameScript, ScriptClue } from './script';
+import { clueReading } from './speech-text';
+
+export const HOST_LIMITS = {
+  /** Most characters one game may render; anything past it falls back to library lines or silence. */
+  roomCharacters: 6000,
+  /** Parallel ElevenLabs requests per game; Starter allows 3 at once. */
+  concurrency: 3,
+} as const;
+
+export interface HostDeps {
+  ddb: DynamoDBDocumentClient;
+  table: string;
+  render(persona: HostPersona, text: string, label: string): Promise<RenderedLine>;
+  writeScript(persona: HostPersona, categories: string[], clues: ScriptClue[]): Promise<GameScript | undefined>;
+  jev?: DecisionModel;
+  monthlyCharacterLimit: number;
+  now: () => number;
+}
+
+interface Task {
+  text: string;
+  label: string;
+  apply(sheet: CueSheet, cue: Cue): void;
+}
+
+export function usageKey(now: number) {
+  return { PK: 'HOST_USAGE', SK: new Date(now).toISOString().slice(0, 7) };
+}
+
+export async function monthlyUsage(deps: HostDeps): Promise<number> {
+  const result = await deps.ddb.send(new GetCommand({ TableName: deps.table, Key: usageKey(deps.now()) }));
+  return Number(result.Item?.characters ?? 0);
+}
+
+export async function addUsage(deps: HostDeps, characters: number): Promise<void> {
+  if (characters <= 0) return;
+  await deps.ddb.send(new UpdateCommand({
+    TableName: deps.table, Key: usageKey(deps.now()),
+    UpdateExpression: 'ADD characters :c',
+    ExpressionAttributeValues: { ':c': characters },
+  }));
+}
+
+/** Render order: what's heard first is rendered first, so a slow game start still opens with a voice. */
+export function hostTasks(game: QuickGame, intro: string, puns: Record<string, string>, speakable: ReadonlySet<string>): Task[] {
+  const tasks: Task[] = [{ text: intro, label: 'intro', apply: (sheet, cue) => { sheet.intro = cue; } }];
+  const players = game.players.filter(player => speakable.has(player.name));
+  for (const player of players) {
+    NAME_TEMPLATES.pick.forEach((template, index) => tasks.push({
+      text: nameLine(template, player.name), label: `pick:${index}`,
+      apply: (sheet, cue) => {
+        const entry = sheet.names[player.name] ??= {};
+        (entry.pick ??= []).push(cue);
+      },
+    }));
+  }
+  const questions = game.board
+    .flatMap(category => category.questions.map(question => ({ category, question })))
+    .sort((a, b) => a.question.value - b.question.value);
+  for (const { category, question } of questions) {
+    tasks.push({
+      text: clueReading(category.name, question.value, question.clue), label: 'clue',
+      apply: (sheet, cue) => { sheet.clues[clueKey(category.slug, question.value)] = cue; },
+    });
+  }
+  for (const player of players) {
+    tasks.push({
+      text: nameLine(NAME_TEMPLATES.winner[0], player.name), label: 'winner',
+      apply: (sheet, cue) => { (sheet.names[player.name] ??= {}).winner = cue; },
+    });
+  }
+  for (const { category, question } of questions) {
+    const line = puns[question.id];
+    if (line) tasks.push({ text: line, label: 'pun', apply: (sheet, cue) => { sheet.puns[clueKey(category.slug, question.value)] = cue; } });
+  }
+  return tasks;
+}
+
+async function saveSheet(deps: HostDeps, roomCode: string, sheet: CueSheet): Promise<void> {
+  await deps.ddb.send(new UpdateCommand({
+    TableName: deps.table, Key: { PK: `ROOM#${roomCode}`, SK: 'HOST' },
+    UpdateExpression: 'SET #intro = :intro, #names = :names, #clues = :clues, #puns = :puns, #characters = :characters, #status = :status',
+    ConditionExpression: '#streamId = :streamId',
+    ExpressionAttributeNames: {
+      '#intro': 'intro', '#names': 'names', '#clues': 'clues', '#puns': 'puns',
+      '#characters': 'characters', '#status': 'status', '#streamId': 'streamId',
+    },
+    ExpressionAttributeValues: {
+      ':intro': sheet.intro ?? null, ':names': sheet.names, ':clues': sheet.clues, ':puns': sheet.puns,
+      ':characters': sheet.characters, ':status': sheet.status, ':streamId': sheet.streamId,
+    },
+  }));
+}
+
+/** Puns that aren't clearly wordplay, or that mock the player, are dropped; a failed check drops them all. */
+async function keepGoodPuns(deps: HostDeps, script: GameScript, clues: ScriptClue[]): Promise<GameScript> {
+  const candidates = Object.fromEntries(Object.entries(script.puns).flatMap(([id, line]) => {
+    const clue = clues.find(candidate => candidate.id === id);
+    return clue ? [[id, { line, clue: clue.clue, answer: clue.answer }]] : [];
+  }));
+  const keep = deps.jev
+    ? await decideGoodPuns(deps.jev, candidates).catch(error => {
+      console.warn('Pun check failed; the host will skip puns', { error: error instanceof Error ? error.message : error });
+      return new Set<string>();
+    })
+    : new Set<string>();
+  return { ...script, puns: Object.fromEntries(Object.entries(script.puns).filter(([id]) => keep.has(id))) };
+}
+
+/**
+ * Writes the room's cue sheet and pre-renders the game's spoken lines. Safe to run twice for the same game:
+ * a sheet that already exists for this event stream is left alone.
+ */
+export async function prepareHost(deps: HostDeps, roomCode: string): Promise<CueSheet | undefined> {
+  const room = (await deps.ddb.send(new GetCommand({
+    TableName: deps.table, Key: { PK: `ROOM#${roomCode}`, SK: 'META' }, ConsistentRead: true,
+  }))).Item;
+  const persona = hostPersona(room?.quickSettings?.host);
+  const game = room?.quickSession?.game as QuickGame | undefined;
+  const streamId = room?.quickSession?.eventStreamId;
+  if (!room || room.mode !== 'quick' || room.status !== 'active' || !persona || !game || typeof streamId !== 'string') {
+    return undefined;
+  }
+  const sheet: CueSheet = {
+    host: persona.id, streamId, status: 'preparing', library: HOST_LIBRARY[persona.id] ?? {},
+    names: {}, clues: {}, puns: {}, reveals: {}, characters: 0,
+  };
+  try {
+    await deps.ddb.send(new PutCommand({
+      TableName: deps.table,
+      Item: { PK: `ROOM#${roomCode}`, SK: 'HOST', ttl: room.ttl, ...sheet },
+      ConditionExpression: 'attribute_not_exists(PK) OR streamId <> :streamId',
+      ExpressionAttributeValues: { ':streamId': streamId },
+    }));
+  } catch (error) {
+    if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
+    throw error;
+  }
+  const remaining = deps.monthlyCharacterLimit - await monthlyUsage(deps);
+  const budget = Math.min(HOST_LIMITS.roomCharacters, remaining);
+  if (budget <= 0) {
+    console.warn(JSON.stringify({ type: 'host_budget_exhausted', roomCode, remaining }));
+    sheet.status = 'ready';
+    await saveSheet(deps, roomCode, sheet);
+    return sheet;
+  }
+  const categories = game.board.map(category => category.name);
+  const clues: ScriptClue[] = game.board.flatMap(category => category.questions.map(question => ({
+    id: question.id, category: category.name, value: question.value, clue: question.clue, answer: question.answer,
+  })));
+  const names = game.players.map(player => player.name);
+  const [script, speakable] = await Promise.all([
+    deps.writeScript(persona, categories, clues).catch(error => {
+      console.warn('Host script failed; using the fallback intro', { error: error instanceof Error ? error.message : error });
+      return undefined;
+    }).then(written => written && keepGoodPuns(deps, written, clues)),
+    deps.jev
+      ? decideSpeakableNames(deps.jev, names).catch(error => {
+        console.warn('Name check failed; the host will not say names', { error: error instanceof Error ? error.message : error });
+        return new Set<string>();
+      })
+      : Promise.resolve(new Set<string>()),
+  ]);
+  const tasks = hostTasks(game, script?.intro ?? fallbackIntro(categories), script?.puns ?? {}, speakable);
+  let reserved = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const task = tasks[next++];
+      if (reserved + task.text.length > budget) continue;
+      reserved += task.text.length;
+      try {
+        const line = await deps.render(persona, task.text, `${roomCode}:${task.label}`);
+        task.apply(sheet, { url: line.url, ms: line.durationMs });
+        sheet.characters += line.characters;
+        await saveSheet(deps, roomCode, sheet);
+      } catch (error) {
+        if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return;
+        console.warn('Host line failed', { label: task.label, error: error instanceof Error ? error.message : error });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: HOST_LIMITS.concurrency }, worker));
+  sheet.status = 'ready';
+  await saveSheet(deps, roomCode, sheet).catch(error => {
+    if ((error as { name?: string }).name !== 'ConditionalCheckFailedException') throw error;
+  });
+  await addUsage(deps, sheet.characters);
+  console.log(JSON.stringify({
+    type: 'host_prepared', roomCode, host: persona.id, characters: sheet.characters, lines: tasks.length,
+    puns: Object.keys(sheet.puns).length, names: speakable.size, scriptModel: script?.model ?? null,
+  }));
+  return sheet;
+}

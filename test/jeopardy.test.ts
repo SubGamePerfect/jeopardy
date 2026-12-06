@@ -103,6 +103,19 @@ describe('JeopardyStack', () => {
     enabled.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'POST /quick/rooms' });
   });
 
+  test('voiced host starts only from quick rooms leaving the lobby and keeps its key out of the template', () => {
+    const enabled = Template.fromStack(buildStack(true));
+    enabled.hasResourceProperties('AWS::ApiGatewayV2::Route', { RouteKey: 'POST /quick/rooms/{roomCode}/host/reveal' });
+    enabled.hasResourceProperties('AWS::Lambda::EventSourceMapping', {
+      FilterCriteria: { Filters: Match.arrayWith([Match.objectLike({ Pattern: Match.stringLikeRegexp('lobby') })]) },
+    });
+    enabled.hasResourceProperties('AWS::Lambda::Function', {
+      Environment: { Variables: Match.objectLike({ ELEVENLABS_API_KEY_PARAMETER: '/jeopardy/elevenlabs-api-key' }) },
+    });
+    expect(JSON.stringify(enabled.toJSON())).not.toMatch(/sk_[A-Za-z0-9]{20,}/);
+    expect(JSON.stringify(template.toJSON())).not.toContain('ELEVENLABS');
+  });
+
   test('creates HTTP API', () => {
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       Name: 'JeopardyHttpApi',

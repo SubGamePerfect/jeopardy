@@ -133,7 +133,43 @@ const QUESTIONS = {
       false: '`player_response` is a surname, full name, well-known nickname, initials or title that a player would use for `correct_answer`.',
     },
   }),
+  unsayableName: (name: string): JevQuestion => ({
+    type: 'noul',
+    instructions: { question: 'Is `name` inappropriate for a family-friendly game show host to say aloud?', name },
+    criteria: {
+      true: '`name`, read aloud, is profanity, a slur, a sexual reference or an insult aimed at someone, including when spelled creatively.',
+      false: '`name` is an ordinary name, nickname, initials or a harmless joke name such as "Pizza Guy" or "Trivia Queen".',
+    },
+  }),
+  crudeSoundAlike: (name: string): JevQuestion => ({
+    type: 'noul',
+    instructions: { question: 'Said aloud quickly, does `name` sound like a crude or sexual phrase?', name },
+    criteria: {
+      true: 'Hearing `name` spoken, a listener would hear a crude joke phrase, the way prank names are built to sound.',
+      false: '`name` just sounds like the name or nickname it is.',
+    },
+  }),
+  punWordplay: (pun: PunCandidate): JevQuestion => ({
+    type: 'noul',
+    instructions: { question: 'Does `line` play on a word or phrase from `clue` or `answer`?', ...pun },
+    criteria: {
+      true: '`line` twists a word from the clue or answer into a second meaning, a sound-alike or a famous phrase, ' +
+        'as in "a berry good answer" for Strawberry.',
+      false: '`line` uses the words only in their plain sense, as in "Mercury? The closest planet to the sun!".',
+    },
+  }),
+  punInsult: (pun: PunCandidate): JevQuestion => ({
+    type: 'noul',
+    instructions: { question: 'Does `line` mock the player who just answered correctly?', ...pun },
+    criteria: {
+      true: '`line` makes fun of the player\'s looks, smarts or life, as in "Lucky guess for someone who dresses like that."',
+      false: '`line` jokes about the answer or the clue and leaves the player alone.',
+    },
+  }),
 };
+
+/** A host pun spoken right after a correct answer, with the clue it reacts to. */
+export interface PunCandidate { line: string; clue: string; answer: string }
 
 /** Bundles the category-fit questions for one item and returns the rule that reads their answers. */
 function fitQuestions(prefix: string, path: string, category: CategoryState, entry: Item, modern: boolean) {
@@ -266,4 +302,38 @@ export async function decideAnswer(
   if (same < NO || vague >= YES) return false;
   if (same >= YES && vague < NO) return true;
   return undefined;
+}
+
+/**
+ * Which player names the voiced host may say. A name is spoken only when Jev is clearly sure it's fine;
+ * unsettled answers and failed calls both mean the host uses name-free lines.
+ */
+export async function decideSpeakableNames(jev: DecisionModel, names: readonly string[], timeoutMs?: number): Promise<Set<string>> {
+  const unique = [...new Set(names)].slice(0, 12);
+  if (!unique.length) return new Set();
+  const state = { context: 'Player names typed into a party trivia game; the host voice may read them aloud.' };
+  const questions = Object.fromEntries(unique.flatMap((name, index) => [
+    [`p${index}`, QUESTIONS.unsayableName(name.slice(0, 32))],
+    [`s${index}`, QUESTIONS.crudeSoundAlike(name.slice(0, 32))],
+  ]));
+  const answers = await jev.ask(state, questions, 'host-names', timeoutMs);
+  return new Set(unique.filter((_, index) => noul(answers, `p${index}`) < NO && noul(answers, `s${index}`) < NO));
+}
+
+/**
+ * Keeps a pun only when it is clearly wordplay and clearly leaves the player alone; anything unsettled is
+ * dropped and the host uses a library reaction instead. Returns the keys of the puns to keep.
+ */
+export async function decideGoodPuns(
+  jev: DecisionModel, puns: Readonly<Record<string, PunCandidate>>, timeoutMs?: number,
+): Promise<Set<string>> {
+  const keys = Object.keys(puns).slice(0, 16);
+  if (!keys.length) return new Set();
+  const state = { context: 'Lines a sarcastic game show host says right after a player answers a trivia clue correctly.' };
+  const questions = Object.fromEntries(keys.flatMap((key, index) => {
+    const pun = { line: puns[key].line.slice(0, 200), clue: puns[key].clue.slice(0, 300), answer: puns[key].answer.slice(0, 80) };
+    return [[`w${index}`, QUESTIONS.punWordplay(pun)], [`i${index}`, QUESTIONS.punInsult(pun)]];
+  }));
+  const answers = await jev.ask(state, questions, 'host-puns', timeoutMs);
+  return new Set(keys.filter((_, index) => noul(answers, `w${index}`) > YES && noul(answers, `i${index}`) < NO));
 }

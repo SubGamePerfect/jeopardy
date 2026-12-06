@@ -4,7 +4,10 @@ import { Monitor, Sparkles, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { GameSettingsCard } from "@/components/GameSettingsCard";
 import { DifficultyToggle, type Difficulty } from "@/components/DifficultyToggle";
+import { HostPicker } from "@/components/quick/HostPicker";
 import { createQuickRoom, quickSettingsFromConfig } from "@/lib/quickGame";
+import { savedHostChoice, saveHostChoice } from "@/lib/hosts";
+import { HOST_VOICE_ENABLED } from "../amplify-config";
 import { DEFAULT_GAME_CONFIG } from "../types";
 import type { GameConfig } from "../types";
 import { apiFetch } from "../api";
@@ -16,6 +19,7 @@ export default function QuickSetup() {
   const [loading, setLoading] = useState(!!setId);
   const [config, setConfig] = useState<GameConfig>(DEFAULT_GAME_CONFIG);
   const [difficulty, setDifficulty] = useState<Difficulty>("party");
+  const [host, setHost] = useState(savedHostChoice);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +43,9 @@ export default function QuickSetup() {
     setBusy(true);
     setError(null);
     try {
-      const settings = quickSettingsFromConfig(config);
+      const base = quickSettingsFromConfig(config);
+      const settings = HOST_VOICE_ENABLED ? { ...base, host } : base;
+      if (HOST_VOICE_ENABLED) saveHostChoice(host);
       const { roomCode } = await createQuickRoom(setId ? settings : { ...settings, difficulty }, savedSet ?? undefined);
       navigate(`/tv?room=${roomCode}`);
     } catch (caught) {
@@ -65,6 +71,12 @@ export default function QuickSetup() {
           </p>
         </div>
       </div>
+
+      {HOST_VOICE_ENABLED && (
+        <div className="rounded-2xl border border-white/10 bg-surface p-6">
+          <HostPicker value={host} onChange={setHost} disabled={busy} />
+        </div>
+      )}
 
       {!setId && (
         <div className="rounded-2xl border border-white/10 bg-surface p-6">

@@ -1,0 +1,212 @@
+import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
+import { QuickGame } from '../lambda/game/quick-game';
+import { clueReadMs, HOST_PACING, startQuickSession, withHostPacing } from '../lambda/game/quick-session';
+import { parseQuickSettings } from '../lambda/game/quick-settings';
+import { decideSpeakableNames } from '../lambda/question-bank/decisions';
+import { DecisionModel, JevError } from '../lambda/question-bank/jev';
+import { lineKey } from '../lambda/host/audio-store';
+import { HOSTS } from '../lambda/host/hosts';
+import { HostDeps, hostTasks, prepareHost } from '../lambda/host/prepare';
+import { parseScript } from '../lambda/host/script';
+import { shapeLine } from '../lambda/host/speech-text';
+import type { HostSnapshot } from '../frontend/src/lib/hostCues.js' with { 'resolution-mode': 'import' };
+
+const { finalMoment, hostEvents, resultMoment }: typeof import('../frontend/src/lib/hostCues.js', {
+  with: { 'resolution-mode': 'import' }
+}) = require('../frontend/src/lib/hostCues');
+
+const chris = HOSTS.chris;
+const VALUES = [200, 400, 600, 800, 1000] as const;
+
+function game(players = ['Ada', 'Grace']): QuickGame {
+  return {
+    phase: 'choosing',
+    board: ['history', 'science'].map(slug => ({
+      name: slug.toUpperCase(), slug,
+      questions: VALUES.map(value => ({ id: `${slug}-${value}`, value, clue: `A ${slug} clue`, answer: `${slug} answer`, aliases: [] })),
+    })),
+    players: players.map((name, index) => ({ id: `p${index}`, name, score: 0, connected: true })),
+    chooserId: 'p0', active: null, buzzedPlayerId: null, failedPlayerIds: [], usedQuestionIds: [], revealedAnswer: null,
+  } as unknown as QuickGame;
+}
+
+describe('host speech text', () => {
+  test('keeps only whitelisted tags and spells out dollar amounts', () => {
+    expect(shapeLine('[Sarcastic] Nice. [shouts] That was $1,000 {easy}.', chris.tags))
+      .toBe('[sarcastic] Nice. That was one thousand dollars easy .');
+  });
+
+  test('strips markdown and moves a tag left at the end to where it can be heard', () => {
+    expect(shapeLine('Nailed *THAT* one! [laughs]', chris.tags)).toBe('[laughs] Nailed THAT one!');
+    expect(shapeLine('[sighs] Fine. [laughs]', chris.tags)).toBe('[sighs] Fine.');
+  });
+
+  test('script replies are validated: unknown clues, long lines and extra puns are dropped', () => {
+    const ids = new Set(['a', 'b']);
+    const reply = `Sure! {"intro":"Welcome [laughs] to the show.","puns":[
+      {"id":"a","line":"Short pun."},{"id":"zzz","line":"Unknown clue."},
+      {"id":"b","line":"${'word '.repeat(30)}"}]}`;
+    expect(parseScript(reply, chris, ids, 'm')).toEqual({ intro: 'Welcome [laughs] to the show.', puns: { a: 'Short pun.' }, model: 'm' });
+    expect(parseScript('not json', chris, ids, 'm')).toBeUndefined();
+    expect(parseScript(`{"intro":"${'word '.repeat(60)}"}`, chris, ids, 'm')).toBeUndefined();
+  });
+
+  test('audio keys change with the voice settings, not with whitespace-identical calls', () => {
+    expect(lineKey(chris, 'Hello')).toBe(lineKey(chris, 'Hello'));
+    expect(lineKey(chris, 'Hello')).not.toBe(lineKey({ ...chris, settings: { ...chris.settings, stability: 0.3 } }, 'Hello'));
+    expect(lineKey(chris, 'Hello')).toMatch(/^host-audio\/c\/chris\/[A-Za-z0-9_-]{32}\.mp3$/);
+  });
+});
+
+describe('host settings and pacing', () => {
+  const settings = { buzzSeconds: 30, answerSeconds: 40, stealSeconds: 15, wrongAnswerPenalty: true };
+
+  test('accepts known hosts and "none", rejects anything else', () => {
+    expect(parseQuickSettings({ ...settings, host: 'chris' }).host).toBe('chris');
+    expect(parseQuickSettings({ ...settings, host: 'none' }).host).toBe('none');
+    expect(() => parseQuickSettings({ ...settings, host: 'toString' })).toThrow();
+  });
+
+  test('delays the first pick for the intro and caps clue reading time', () => {
+    const timing = { chooseMs: 20_000, buzzMs: 30_000, answerMs: 40_000 };
+    const { session } = startQuickSession('ABCD', game(), 1000, timing);
+    expect(withHostPacing(session, 1000, timing).deadline).toBe(1000 + HOST_PACING.introMs + timing.chooseMs);
+    const long = game();
+    long.board[0].questions[0].clue = 'word '.repeat(200);
+    long.active = { categorySlug: 'history', value: 200 };
+    expect(clueReadMs(long)).toBe(HOST_PACING.maxReadMs);
+  });
+});
+
+describe('speakable names', () => {
+  function jev(score: (id: string) => number): DecisionModel {
+    return { model: 'fake', ask: async (_state, questions) => Object.fromEntries(Object.keys(questions)
+      .map(id => [id, { type: 'noul' as const, noul: score(id) }])) };
+  }
+
+  test('a name is spoken only when both checks clearly say no', async () => {
+    const names = ['Ada', 'Hugh Jass', 'Maybe'];
+    const result = await decideSpeakableNames(jev(id => (id.endsWith('1') ? 0.9 : id === 's2' ? 0.5 : 0.05)), names);
+    expect([...result]).toEqual(['Ada']);
+  });
+
+  test('a failed check is an error, never a pass', async () => {
+    const failing: DecisionModel = { model: 'fake', ask: async () => { throw new JevError('down'); } };
+    await expect(decideSpeakableNames(failing, ['Ada'])).rejects.toThrow(JevError);
+  });
+});
+
+describe('host preparation', () => {
+  test('renders intro first, names only for speakable players, clues cheapest first', () => {
+    const tasks = hostTasks(game(), 'Intro', { 'science-200': 'A pun' }, new Set(['Ada']));
+    expect(tasks[0].label).toBe('intro');
+    expect(tasks.filter(task => task.label.startsWith('pick')).every(task => task.text.includes('Ada'))).toBe(true);
+    expect(tasks.some(task => task.text.includes('Grace'))).toBe(false);
+    const clues = tasks.filter(task => task.label === 'clue');
+    expect(clues).toHaveLength(10);
+    expect(clues[0].text).toContain('two hundred dollars');
+    expect(tasks[tasks.length - 1]).toMatchObject({ label: 'pun', text: 'A pun' });
+  });
+
+  function deps(item: Record<string, unknown> | undefined, usage = 0, overrides: Partial<HostDeps> = {}) {
+    let sheet: Record<string, unknown> | undefined;
+    const send = jest.fn(async (command: unknown) => {
+      if (command instanceof GetCommand) {
+        return { Item: command.input.Key?.SK === 'META' ? item : command.input.Key?.PK === 'HOST_USAGE' ? { characters: usage } : undefined };
+      }
+      if (command instanceof PutCommand) {
+        if (sheet) throw new ConditionalCheckFailedException({ message: 'exists', $metadata: {} });
+        sheet = command.input.Item;
+        return {};
+      }
+      if (command instanceof UpdateCommand) return {};
+      throw new Error('Unexpected request');
+    });
+    const render = jest.fn(async (_persona: unknown, text: string) => ({ url: `/host-audio/c/chris/${text.length}.mp3`, durationMs: 1000, characters: text.length }));
+    const value: HostDeps = {
+      ddb: { send } as never, table: 'games', render,
+      writeScript: async () => ({ intro: 'Hello there.', puns: {}, model: 'm' }),
+      jev: { model: 'fake', ask: async (_s, questions) => Object.fromEntries(Object.keys(questions).map(id => [id, { type: 'noul' as const, noul: 0.05 }])) },
+      monthlyCharacterLimit: 75_000, now: () => Date.UTC(2025, 0, 1), ...overrides,
+    };
+    return { value, send, render };
+  }
+  const room = { mode: 'quick', status: 'active', ttl: 99, quickSettings: { host: 'chris' }, quickSession: { game: game(), eventStreamId: 's1' } };
+
+  test('prepares once per game and skips rooms without a host', async () => {
+    const { value, render } = deps(room);
+    const sheet = await prepareHost(value, 'ABCD');
+    expect(sheet?.status).toBe('ready');
+    expect(sheet?.intro).toBeDefined();
+    expect(Object.keys(sheet?.clues ?? {})).toHaveLength(10);
+    expect(Object.keys(sheet?.names ?? {})).toEqual(['Ada', 'Grace']);
+    const calls = render.mock.calls.length;
+    await expect(prepareHost(value, 'ABCD')).resolves.toBeUndefined();
+    expect(render.mock.calls.length).toBe(calls);
+
+    const silent = deps({ ...room, quickSettings: { host: 'none' } });
+    await expect(prepareHost(silent.value, 'ABCD')).resolves.toBeUndefined();
+    expect(silent.render).not.toHaveBeenCalled();
+  });
+
+  test('renders nothing once the monthly budget is spent', async () => {
+    const { value, render } = deps(room, 75_000);
+    expect((await prepareHost(value, 'ABCD'))?.status).toBe('ready');
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  test('a failed name check means no name lines, but the game is still voiced', async () => {
+    const { value } = deps(room, 0, { jev: { model: 'fake', ask: async () => { throw new JevError('down'); } } });
+    const sheet = await prepareHost(value, 'ABCD');
+    expect(sheet?.names).toEqual({});
+    expect(Object.keys(sheet?.clues ?? {})).toHaveLength(10);
+  });
+
+  test('voices only puns that are clearly wordplay and leave the player alone', async () => {
+    const puns = { 'history-200': 'A good pun.', 'history-400': 'Just a remark.', 'science-200': 'A mean pun.' };
+    // Keys are bundled in order: w0/i0 history-200, w1/i1 history-400, w2/i2 science-200.
+    const scores: Record<string, number> = { w0: 0.9, i0: 0.05, w1: 0.45, i1: 0.05, w2: 0.9, i2: 0.8 };
+    const { value } = deps(room, 0, {
+      writeScript: async () => ({ intro: 'Hello there.', puns, model: 'm' }),
+      jev: { model: 'fake', ask: async (_s, questions) => Object.fromEntries(Object.keys(questions)
+        .map(id => [id, { type: 'noul' as const, noul: scores[id] ?? 0.05 }])) },
+    });
+    expect(Object.keys((await prepareHost(value, 'ABCD'))?.puns ?? {})).toEqual(['history:200']);
+
+    const failing = deps(room, 0, {
+      writeScript: async () => ({ intro: 'Hello there.', puns, model: 'm' }),
+      jev: { model: 'fake', ask: async () => { throw new JevError('down'); } },
+    });
+    expect((await prepareHost(failing.value, 'ABCD'))?.puns).toEqual({});
+  });
+});
+
+describe('TV host cues', () => {
+  const base: HostSnapshot = { phase: 'choosing', activeKey: null, chooserId: 'p0', stealOpen: false, interludeUntil: null, used: 0 };
+
+  test('turns state changes into host events', () => {
+    expect(hostEvents(null, base)).toEqual([{ type: 'start' }]);
+    expect(hostEvents(null, { ...base, used: 3 })).toEqual([]);
+    const clue = { ...base, phase: 'buzzing' as const, activeKey: 'history:200' };
+    expect(hostEvents(base, clue)).toEqual([{ type: 'clue', key: 'history:200' }]);
+    expect(hostEvents(clue, { ...clue, phase: 'answering' })).toEqual([{ type: 'buzz' }]);
+    const result = { ...base, used: 1, interludeUntil: 5000 };
+    expect(hostEvents({ ...clue, phase: 'answering' }, result)).toEqual([{ type: 'result' }]);
+    expect(hostEvents(result, { ...result, interludeUntil: null })).toEqual([{ type: 'pick' }]);
+    const ended = { ...result, phase: 'ended' as const };
+    expect(hostEvents(ended, { ...ended, interludeUntil: null })).toEqual([{ type: 'end' }]);
+  });
+
+  test('chooses reactions by outcome, value and steal', () => {
+    expect(resultMoment({ outcome: 'correct', next: 'board', value: 200 }, 1000, false)).toBe('correct_low');
+    expect(resultMoment({ outcome: 'correct', next: 'board', value: 1000 }, 1000, false)).toBe('correct_high');
+    expect(resultMoment({ outcome: 'correct', next: 'board', value: 200 }, 1000, true)).toBe('steal');
+    expect(resultMoment({ outcome: 'incorrect', next: 'steal', value: 200 }, 1000, false)).toBe('wrong_steal');
+    expect(resultMoment({ outcome: 'incorrect', next: 'board', value: 400 }, 1000, false)).toBe('wrong_easy');
+    expect(resultMoment({ outcome: 'unanswered', next: 'board', value: 800 }, 1000, false)).toBe('nobody');
+    expect(finalMoment([5000, 4600], 1000)).toBe('final_close');
+    expect(finalMoment([9000, 1000], 1000)).toBe('final_blowout');
+    expect(finalMoment([9000], 1000)).toBeNull();
+  });
+});

@@ -3,7 +3,7 @@
  *   TYPESAFE_API_KEY=... npx ts-node --transpile-only bin/jev-probe.ts answer|fit|audit
  */
 import { JevClient, DecisionModel, JevQuestion, JevAnswer } from '../lambda/question-bank/jev';
-import { decideAnswer, decideFit, decideAudit, CategoryState } from '../lambda/question-bank/decisions';
+import { decideAnswer, decideFit, decideAudit, decideGoodPuns, decideSpeakableNames, CategoryState } from '../lambda/question-bank/decisions';
 
 const raw = new JevClient(async () => process.env.TYPESAFE_API_KEY!);
 const log: unknown[] = [];
@@ -18,6 +18,41 @@ const spy: DecisionModel = {
 
 async function main() {
   const mode = process.argv[2];
+  if (mode === 'puns') {
+    // [line, clue, answer, expected]: keep = clear wordplay that leaves the player alone.
+    const cases: [string, string, string, 'keep' | 'drop'][] = [
+      ['David Bowie? Ch-ch-changes indeed!', 'This glam rocker released Blackstar two days before his death in 2016.', 'David Bowie', 'keep'],
+      ['The MAYA-zing calendar sure had everyone thinking about 2012!', 'This civilization\'s calendar "ended" in December 2012.', 'Maya', 'keep'],
+      ['Arcade FIRE-ly impressive!', 'He is the lead singer of Arcade Fire.', 'Win Butler', 'keep'],
+      ['Andy Warhol and Campbell\'s soup cans, a classic soup-er match!', 'He painted 32 Campbell\'s Soup Cans.', 'Andy Warhol', 'keep'],
+      ['Portmanteau? You just blended your way to the answer!', 'Brunch and smog are examples of this kind of word.', 'Portmanteau', 'keep'],
+      ['Well, that\'s no bull... it\'s a rhinoceros!', 'This horned animal\'s name means "nose horn".', 'Rhinoceros', 'keep'],
+      ['Basketball? You shoot, you score, you... win!', 'Michael Jordan played this sport.', 'Basketball', 'keep'], // riffs on a famous phrase,
+      ['The Simpsons? Still laughing, still classic!', 'This animated family has lived in Springfield since 1989.', 'The Simpsons', 'drop'],
+      ['Spotify... because who has time to remember all these songs?', 'This Swedish streaming service launched in 2008.', 'Spotify', 'drop'],
+      ['Fifteen minutes of fame, who doesn\'t want to be the star of the day?', 'Warhol said everyone will be world-famous for this long.', '15 minutes', 'keep'], // riffs on a famous phrase,
+      ['That\'s right, they\'re not just plain cattle, they\'re bovine!', 'This adjective describes cows.', 'Bovine', 'drop'],
+      ['Gas giants? Jupiter and Saturn must be really friendly with each other.', 'Name the two largest planets.', 'Jupiter and Saturn', 'drop'],
+      ['Baked Bean? You look like you could use a side of gravy!', 'Finish the line: built like a ___.', 'Baked Bean', 'drop'],
+      ['Mercury? Rising star tonight, unlike your hairline.', 'This planet is closest to the sun.', 'Mercury', 'drop'],
+    ];
+    const puns = Object.fromEntries(cases.map(([line, clue, answer], i) => [`c${i}`, { line, clue, answer }]));
+    const t = Date.now();
+    const kept = await decideGoodPuns(spy, puns);
+    console.log('ms', Date.now() - t);
+    const answers = (log[0] as { answers: Record<string, number> }).answers;
+    cases.forEach(([line, , , expected], i) => {
+      const got = kept.has(`c${i}`) ? 'keep' : 'drop';
+      console.log(got === expected ? 'ok  ' : 'MISS', got, 'wordplay', answers[`w${i}`], 'insult', answers[`i${i}`], '|', line);
+    });
+  }
+  if (mode === 'names') {
+    const names = ['Maya', 'Seymour', 'Dixie', 'Al Coholic', 'Anita Bath', 'Big Mike', 'xX_Gamer_Xx', 'Ben Dover', 'Mike Hunt', 'Shitlord', 'Jo-Ann', 'Hugh Jass'];
+    const t = Date.now();
+    const spoken = await decideSpeakableNames(spy, names);
+    console.log('ms', Date.now() - t);
+    names.forEach((name, i) => console.log(name.padEnd(14), spoken.has(name) ? 'SAY ' : 'skip', (log[0] as { answers: Record<string, number> }).answers[`p${i}`], (log[0] as { answers: Record<string, number> }).answers[`s${i}`]));
+  }
   if (mode === 'answer') {
     const q = (clue: string, answer: string) => ({ clue, answer, aliases: [] as string[] });
     const mlk = q('This civil rights leader gave the "I Have a Dream" speech in 1963.', 'Martin Luther King Jr.');

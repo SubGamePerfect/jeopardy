@@ -4,6 +4,7 @@ import {
 } from './quick-game';
 import { QuestionValue } from '../question-bank/selection';
 import { createPublicGameEvent, GameEvent, GameEventPayload } from './events';
+import { clueReading, estimatedSpeechMs } from '../host/speech-text';
 
 export interface QuickSession {
   game: QuickGame;
@@ -17,6 +18,8 @@ export interface QuickSession {
   questionSource?: 'set';
   /** A short result moment after a clue is answered or times out; player actions wait until it ends. */
   interlude?: QuickInterlude;
+  /** A voiced host is on: timers leave room for the intro, clue readings and reactions. */
+  hostPacing?: boolean;
 }
 
 export interface QuickInterlude {
@@ -34,6 +37,15 @@ export interface QuickInterlude {
 }
 
 export const INTERLUDE_MS = { correct: 4000, steal: 3000, resolved: 4500 } as const;
+
+export const HOST_PACING = {
+  /** The first pick timer waits this long so the host's welcome isn't talked over. */
+  introMs: 9000,
+  /** Extra result-moment time for the host's reaction. */
+  interludeExtraMs: 1000,
+  /** Longest clue reading the buzz timer waits for. */
+  maxReadMs: 14000,
+} as const;
 
 export type QuickAction =
   | { type: 'select'; playerId: string; categorySlug: string; value: QuestionValue }
@@ -94,6 +106,19 @@ export function startQuickSession(
     occurredAt: new Date(now).toISOString(),
   }, payload));
   return { session: { ...session, eventSequence: events.length }, events };
+}
+
+/** Turns on host pacing for a session that just started at `now`. */
+export function withHostPacing(session: QuickSession, now: number, timing: Timing): QuickSession {
+  return { ...session, hostPacing: true, deadline: deadline(session.game, now + HOST_PACING.introMs, timing) };
+}
+
+/** How long the host takes to read the active clue aloud; buzz timers start after it. */
+export function clueReadMs(game: QuickGame): number {
+  const category = game.board.find(item => item.slug === game.active?.categorySlug);
+  const question = category?.questions.find(item => item.value === game.active?.value);
+  if (!category || !question) return 0;
+  return Math.min(estimatedSpeechMs(clueReading(category.name, question.value, question.clue)), HOST_PACING.maxReadMs);
 }
 
 function validateTiming(now: number, timing: Timing): void {
@@ -200,9 +225,11 @@ export function transitionQuickSession(
   const phaseChanged = game.phase !== before.phase || game.chooserId !== before.chooserId ||
     (before.active !== null && game.active === null);
   const presence = action.type === 'disconnect' || action.type === 'reconnect';
-  const interlude = presence ? session.interlude : resultInterlude(before, game, action, answeredCorrectly, now);
-  // Timers for whatever follows a result moment start once it ends.
-  const start = interlude ? Math.max(now, interlude.until) : now;
+  const interlude = presence ? session.interlude
+    : resultInterlude(before, game, action, answeredCorrectly, now, session.hostPacing ? HOST_PACING.interludeExtraMs : 0);
+  // Timers for whatever follows a result moment start once it ends, or once the host has read a new clue.
+  const start = interlude ? Math.max(now, interlude.until)
+    : session.hostPacing && !before.active && game.active ? now + clueReadMs(game) : now;
   const rest = { ...session };
   delete rest.interlude;
   return {
@@ -216,7 +243,7 @@ export function transitionQuickSession(
 }
 
 function resultInterlude(
-  before: QuickGame, game: QuickGame, action: QuickAction, correct: boolean, now: number,
+  before: QuickGame, game: QuickGame, action: QuickAction, correct: boolean, now: number, extraMs = 0,
 ): QuickInterlude | undefined {
   if (!before.active || (action.type !== 'answer' && action.type !== 'expire')) return undefined;
   if (action.type === 'expire' && before.phase === 'choosing') return undefined;
@@ -228,7 +255,7 @@ function resultInterlude(
   const previous = playerId ? before.players.find(item => item.id === playerId) : undefined;
   const duration = outcome === 'correct' ? INTERLUDE_MS.correct : resolved ? INTERLUDE_MS.resolved : INTERLUDE_MS.steal;
   return {
-    outcome, next, value: before.active.value, until: now + duration,
+    outcome, next, value: before.active.value, until: now + duration + extraMs,
     ...(player ? { playerId: player.id, playerName: player.name } : {}),
     ...(player && previous ? { scoreDelta: player.score - previous.score } : {}),
     ...(resolved && game.revealedAnswer !== null ? { answer: game.revealedAnswer } : {}),

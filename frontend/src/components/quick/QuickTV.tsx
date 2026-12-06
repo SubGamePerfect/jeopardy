@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Home, Loader2, Play, RotateCcw, Sparkles, WifiOff } from "lucide-react";
+import { Home, Loader2, Play, RotateCcw, Sparkles, Volume2, VolumeX, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { JoinQR } from "@/components/JoinQR";
 import { ResultMoment } from "@/components/quick/ResultMoment";
 import { TimerBar, WinnerRevealTV } from "@/components/TVParts";
 import { useCountdown } from "@/hooks/useCountdown";
+import { useHostVoice } from "@/hooks/useHostVoice";
 import { useQuickGame } from "@/hooks/useQuickGame";
 import type { QuickCredentials, QuickState } from "@/hooks/useQuickGame";
 import { cn } from "@/lib/utils";
@@ -48,6 +49,7 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
   const { lobby, game, deadline, interlude, notice, error, connected, send } = useQuickGame(credentials);
   const navigate = useNavigate();
   const { secondsLeft, totalSeconds } = useCountdown(deadline);
+  const voice = useHostVoice(credentials, game, interlude);
   const [starting, setStarting] = useState(false);
   const roomCode = credentials.roomCode;
   const connectedPlayers = lobby?.players.filter((player) => player.connected).length ?? 0;
@@ -84,6 +86,21 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
             JEOPARDY!
           </span>
         </header>
+      )}
+
+      {voice.enabled && (
+        <button
+          type="button"
+          onClick={voice.toggleMute}
+          aria-label={voice.muted ? "Unmute host" : "Mute host"}
+          className={cn(
+            "fixed bottom-4 right-4 z-50 rounded-full border px-4 py-2 flex items-center gap-2 text-xs font-display font-bold uppercase tracking-widest backdrop-blur transition-colors",
+            voice.blocked && !voice.muted ? "border-gold/40 bg-gold/15 text-gold animate-pulse" : "border-white/10 bg-black/30 text-white/40 hover:text-white/70",
+          )}
+        >
+          {voice.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          {voice.blocked && !voice.muted ? "Tap to hear the host" : voice.muted ? "Host muted" : "Host"}
+        </button>
       )}
 
       {(error || notice) && (
@@ -139,6 +156,7 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
               size="xl"
               disabled={!connected || connectedPlayers === 0}
               onClick={() => {
+                voice.unlock();
                 setStarting(true);
                 send({ action: "QUICK_START", capability: credentials.capability });
               }}
