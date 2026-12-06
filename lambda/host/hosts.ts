@@ -32,15 +32,11 @@ export const HOSTS: Record<string, HostPersona> = {
 };
 
 /**
- * The quick "Category, for $X" line before each clue. Flash honours `speed` (v4 doesn't) and costs half
- * as much, so the callout is short; `msPerCharacter` was measured on Flash at this speed.
+ * The quick "Category, for $X" line before each clue. v4 turbo ignores ElevenLabs' `speed` setting and
+ * Flash sounds thin, so callouts render normally and the TV plays them at `playbackRate`.
+ * `msPerCharacter` is v4 turbo's measured pace at 1x.
  */
-export const CALLOUT_VOICE = { modelId: 'eleven_flash_v2_5', speed: 1.15, msPerCharacter: 42 } as const;
-
-/** The persona with its voice switched to the fast callout model. */
-export function calloutPersona(persona: HostPersona): HostPersona {
-  return { ...persona, modelId: CALLOUT_VOICE.modelId, settings: { ...persona.settings, speed: CALLOUT_VOICE.speed } };
-}
+export const CALLOUT_VOICE = { playbackRate: 1.25, msPerCharacter: 64 } as const;
 
 export type HostChoice = string;
 export const NO_HOST = 'none';

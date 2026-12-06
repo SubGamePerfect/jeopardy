@@ -4,7 +4,7 @@ import { decideGoodPuns, decideSpeakableNames } from '../question-bank/decisions
 import { DecisionModel } from '../question-bank/jev';
 import { RenderedLine } from './audio-store';
 import { clueKey, Cue, CueSheet, NAME_TEMPLATES, nameLine } from './cue-sheet';
-import { calloutPersona, HostPersona, hostPersona } from './hosts';
+import { HostPersona, hostPersona } from './hosts';
 import { HOST_LIBRARY } from './library';
 import { fallbackIntro, GameScript, ScriptClue } from './script';
 import { clueBody, clueCallout } from './speech-text';
@@ -29,8 +29,6 @@ export interface HostDeps {
 interface Task {
   text: string;
   label: string;
-  /** Rendered with the fast callout voice (see CALLOUT_VOICE). */
-  callout?: boolean;
   apply(sheet: CueSheet, cue: Cue): void;
 }
 
@@ -71,7 +69,7 @@ export function hostTasks(game: QuickGame, intro: string, puns: Record<string, s
   for (const { category, question } of questions) {
     const key = clueKey(category.slug, question.value);
     tasks.push({
-      text: clueCallout(category.name, question.value), label: 'callout', callout: true,
+      text: clueCallout(category.name, question.value), label: 'callout',
       apply: (sheet, cue) => { sheet.callouts[key] = cue; },
     }, {
       text: clueBody(question.clue), label: 'clue',
@@ -185,7 +183,7 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
       if (reserved + task.text.length > budget) continue;
       reserved += task.text.length;
       try {
-        const line = await deps.render(task.callout ? calloutPersona(persona) : persona, task.text, `${roomCode}:${task.label}`);
+        const line = await deps.render(persona, task.text, `${roomCode}:${task.label}`);
         task.apply(sheet, { url: line.url, ms: line.durationMs });
         sheet.characters += line.characters;
         await saveSheet(deps, roomCode, sheet);

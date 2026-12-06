@@ -9,7 +9,7 @@ import { jevFromEnvironment } from '../question-bank/jev';
 import { AudioStore } from './audio-store';
 import { clueKey, CueSheet, revealLine } from './cue-sheet';
 import { elevenLabsFromEnvironment } from './elevenlabs';
-import { hostPersona } from './hosts';
+import { CALLOUT_VOICE, hostPersona } from './hosts';
 import { addUsage, HostDeps, monthlyUsage, prepareHost } from './prepare';
 import { DEFAULT_SCRIPT_MODEL, writeScript } from './script';
 
@@ -50,9 +50,9 @@ const headers = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store
 const respond = (statusCode: number, body: object): APIGatewayProxyResultV2 => ({ statusCode, headers, body: JSON.stringify(body) });
 
 /** The public part of a cue sheet: URLs and timings only, never answer text. */
-function publicSheet(item: Record<string, unknown>): Omit<CueSheet, 'characters'> {
+function publicSheet(item: Record<string, unknown>): Omit<CueSheet, 'characters'> & { calloutRate: number } {
   const { host, streamId, status, library, intro, names, callouts, clues, puns, reveals } = item as unknown as CueSheet;
-  return { host, streamId, status, library, ...(intro ? { intro } : {}), names, callouts: callouts ?? {}, clues, puns, reveals };
+  return { host, streamId, status, library, ...(intro ? { intro } : {}), names, callouts: callouts ?? {}, calloutRate: CALLOUT_VOICE.playbackRate, clues, puns, reveals };
 }
 
 export const httpHandler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {

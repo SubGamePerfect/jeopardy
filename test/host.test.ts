@@ -132,7 +132,7 @@ describe('host preparation', () => {
     expect(clues[0].text).toBe('A history clue');
     const callouts = tasks.filter(task => task.label === 'callout');
     expect(callouts).toHaveLength(10);
-    expect(callouts[0]).toMatchObject({ text: 'HISTORY, for two hundred.', callout: true });
+    expect(callouts[0]).toMatchObject({ text: 'HISTORY, for two hundred.' });
     expect(tasks.indexOf(callouts[0]) + 1).toBe(tasks.indexOf(clues[0]));
     expect(tasks[tasks.length - 1]).toMatchObject({ label: 'pun', text: 'A pun' });
   });

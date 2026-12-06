@@ -127,7 +127,8 @@ export function hostClueTiming(game: QuickGame): { calloutMs: number; readMs: nu
   const question = category?.questions.find(item => item.value === game.active?.value);
   if (!category || !question) return { calloutMs: 0, readMs: 0 };
   return {
-    calloutMs: estimatedSpeechMs(clueCallout(category.name, question.value), CALLOUT_VOICE.msPerCharacter) + HOST_PACING.calloutGapMs,
+    calloutMs: estimatedSpeechMs(clueCallout(category.name, question.value), CALLOUT_VOICE.msPerCharacter / CALLOUT_VOICE.playbackRate)
+      + HOST_PACING.calloutGapMs,
     readMs: Math.min(estimatedSpeechMs(clueBody(question.clue)), HOST_PACING.maxReadMs),
   };
 }

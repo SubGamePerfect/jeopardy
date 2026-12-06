@@ -47,7 +47,7 @@ export function useHostVoice(
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
   const [blocked, setBlocked] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const queue = useRef<Cue[]>([]);
+  const queue = useRef<{ cue: Cue; rate: number }[]>([]);
   const heard = useRef(new Set<string>());
   const previous = useRef<HostSnapshot | null>(null);
   const sheetRef = useRef<HostSheet | null>(null);
@@ -71,8 +71,11 @@ export function useHostVoice(
     const player = element();
     const next = queue.current.shift();
     if (!next || mutedRef.current) return;
-    heard.current.add(next.url);
-    player.src = next.url;
+    heard.current.add(next.cue.url);
+    player.src = next.cue.url;
+    // A new src resets playbackRate to defaultPlaybackRate, so set both; pitch is preserved by default.
+    player.defaultPlaybackRate = next.rate;
+    player.playbackRate = next.rate;
     player.play().then(() => setBlocked(false)).catch(error => {
       if ((error as DOMException)?.name === "NotAllowedError") {
         setBlocked(true);
@@ -91,13 +94,13 @@ export function useHostVoice(
     if (player && !player.paused) player.pause();
   }, []);
 
-  const say = useCallback((cues: (Cue | undefined)[], interrupt = false) => {
+  const say = useCallback((cues: (Cue | undefined)[], interrupt = false, rate = 1) => {
     const lines = cues.filter((item): item is Cue => !!item);
     if (!enabled || mutedRef.current || !lines.length) return;
     if (interrupt) stop();
     const player = element();
     const busy = !player.paused && !player.ended;
-    queue.current.push(...lines);
+    queue.current.push(...lines.map(cue => ({ cue, rate })));
     if (!busy) playNext();
   }, [element, enabled, playNext, stop]);
 
@@ -183,7 +186,7 @@ export function useHostVoice(
         if (wait > 0) {
           // The callout plays while the buzzer is closed; the clue starts as buzzing opens.
           stop();
-          say([current?.callouts?.[event.key]]);
+          say([current?.callouts?.[event.key]], false, current?.calloutRate ?? 1);
           clueTimer.current = setTimeout(() => {
             clueTimer.current = null;
             say([clue], true);
