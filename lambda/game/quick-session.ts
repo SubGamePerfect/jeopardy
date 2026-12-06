@@ -4,6 +4,8 @@ import {
 } from './quick-game';
 import { QuestionValue } from '../question-bank/selection';
 import { createPublicGameEvent, GameEvent, GameEventPayload } from './events';
+import { clueBody, clueCallout, estimatedSpeechMs } from '../host/speech-text';
+import { CALLOUT_VOICE } from '../host/hosts';
 
 export interface QuickSession {
   game: QuickGame;
@@ -15,7 +17,45 @@ export interface QuickSession {
   timing?: Timing;
   wrongAnswerPenalty?: boolean;
   questionSource?: 'set';
+  /** A short result moment after a clue is answered or times out; player actions wait until it ends. */
+  interlude?: QuickInterlude;
+  /** A voiced host is on: timers leave room for the intro, clue readings and reactions. */
+  hostPacing?: boolean;
+  /** With a voiced host, buzzing on the active clue opens once the host finishes calling out its category and value. */
+  buzzOpensAt?: number;
 }
+
+export interface QuickInterlude {
+  outcome: 'correct' | 'incorrect' | 'unanswered';
+  /** What follows the moment: a steal window, the board, or the final results. */
+  next: 'steal' | 'board' | 'end';
+  value: QuestionValue;
+  until: number;
+  playerId?: string;
+  playerName?: string;
+  /** Points the player gained or lost on this clue. */
+  scoreDelta?: number;
+  /** Only present once the clue is resolved, so a steal is never spoiled. */
+  answer?: string;
+}
+
+export const INTERLUDE_MS = { correct: 4000, steal: 3000, resolved: 4500 } as const;
+
+export const HOST_PACING = {
+  /** The first pick timer waits this long so the host's welcome isn't talked over. */
+  introMs: 9000,
+  /** Extra result-moment time for the host's reaction. */
+  interludeExtraMs: 1000,
+  /** Longest clue reading the buzz timer waits for. */
+  maxReadMs: 14000,
+  /** Breath between the category callout and the clue, so the clue never starts on top of it. */
+  calloutGapMs: 300,
+  /**
+   * The TV opens buzzing when the callout audio actually ends; this slack on the estimate is only the
+   * fallback for a display that never reports (closed tab, stalled audio).
+   */
+  calloutFallbackMs: 2500,
+} as const;
 
 export type QuickAction =
   | { type: 'select'; playerId: string; categorySlug: string; value: QuestionValue }
@@ -78,6 +118,45 @@ export function startQuickSession(
   return { session: { ...session, eventSequence: events.length }, events };
 }
 
+/** Turns on host pacing for a session that just started at `now`. */
+export function withHostPacing(session: QuickSession, now: number, timing: Timing): QuickSession {
+  return { ...session, hostPacing: true, deadline: deadline(session.game, now + HOST_PACING.introMs, timing) };
+}
+
+/**
+ * How long the host takes to call out the active clue's category and value (buzzing opens after it),
+ * then to read the clue itself (the buzz timer starts after that).
+ */
+export function hostClueTiming(game: QuickGame): { calloutMs: number; readMs: number } {
+  const category = game.board.find(item => item.slug === game.active?.categorySlug);
+  const question = category?.questions.find(item => item.value === game.active?.value);
+  if (!category || !question) return { calloutMs: 0, readMs: 0 };
+  return {
+    calloutMs: estimatedSpeechMs(clueCallout(category.name, question.value), CALLOUT_VOICE.msPerCharacter / CALLOUT_VOICE.playbackRate)
+      + HOST_PACING.calloutGapMs + HOST_PACING.calloutFallbackMs,
+    readMs: Math.min(estimatedSpeechMs(clueBody(question.clue)), HOST_PACING.maxReadMs),
+  };
+}
+
+/**
+ * The display reports that the host finished calling out the given clue: buzzing opens now and the buzz
+ * timer restarts after the clue reading. Returns null when there's nothing to open (stale or already open).
+ */
+export function openQuickBuzzer(
+  session: QuickSession, categorySlug: string, value: QuestionValue, now: number, timing: Timing,
+): QuickSession | null {
+  timing = session.timing ?? timing;
+  validateTiming(now, timing);
+  const { game } = session;
+  if (!session.hostPacing || session.buzzOpensAt === undefined || now >= session.buzzOpensAt ||
+      game.phase !== 'buzzing' || game.failedPlayerIds.length ||
+      game.active?.categorySlug !== categorySlug || game.active.value !== value) return null;
+  return {
+    ...session, revision: session.revision + 1, buzzOpensAt: now,
+    deadline: deadline(game, now + hostClueTiming(game).readMs, timing),
+  };
+}
+
 function validateTiming(now: number, timing: Timing): void {
   if (!Number.isSafeInteger(now) || now < 0 ||
       [timing.chooseMs, timing.buzzMs, timing.answerMs, timing.stealMs ?? timing.buzzMs]
@@ -107,8 +186,16 @@ export function transitionQuickSession(
   let game = session.game;
   const before = game;
   const events: GameEventPayload[] = [];
+  let answeredCorrectly = false;
   if (action.type !== 'expire' && session.deadline !== null && now >= session.deadline) {
     throw new Error('Game deadline expired');
+  }
+  if ((action.type === 'select' || action.type === 'buzz' || action.type === 'answer') &&
+      session.interlude && now < session.interlude.until) {
+    throw new Error('Wait for the next clue');
+  }
+  if (action.type === 'buzz' && session.buzzOpensAt !== undefined && now < session.buzzOpensAt) {
+    throw new Error('Wait for the clue');
   }
 
   switch (action.type) {
@@ -125,6 +212,7 @@ export function transitionQuickSession(
       const result = submitQuickAnswer(game, action.playerId, action.answer,
         { random, wrongAnswerPenalty, verdict: action.verdict });
       game = result.game;
+      answeredCorrectly = result.correct;
       events.push(result.correct
         ? { type: 'answer_correct', clue: active, playerName: playerName(game, action.playerId), answer: game.revealedAnswer! }
         : { type: 'answer_incorrect', clue: active, playerName: playerName(game, action.playerId) });
@@ -175,11 +263,43 @@ export function transitionQuickSession(
   }, payload));
   const phaseChanged = game.phase !== before.phase || game.chooserId !== before.chooserId ||
     (before.active !== null && game.active === null);
+  const presence = action.type === 'disconnect' || action.type === 'reconnect';
+  const interlude = presence ? session.interlude
+    : resultInterlude(before, game, action, answeredCorrectly, now, session.hostPacing ? HOST_PACING.interludeExtraMs : 0);
+  // Timers for whatever follows a result moment start once it ends, or once the host has read a new clue.
+  const reading = session.hostPacing && !before.active && game.active ? hostClueTiming(game) : null;
+  const buzzOpensAt = reading ? now + reading.calloutMs : game.active ? session.buzzOpensAt : undefined;
+  const start = interlude ? Math.max(now, interlude.until) : reading ? now + reading.calloutMs + reading.readMs : now;
+  const rest = { ...session };
+  delete rest.interlude;
+  delete rest.buzzOpensAt;
   return {
     session: {
-      ...session, game, revision: session.revision + 1, eventSequence: sequence, eventStreamId: session.eventStreamId,
-      deadline: phaseChanged ? deadline(game, now, timing) : session.deadline,
+      ...rest, game, revision: session.revision + 1, eventSequence: sequence, eventStreamId: session.eventStreamId,
+      deadline: phaseChanged ? deadline(game, start, timing) : session.deadline,
+      ...(interlude ? { interlude } : {}),
+      ...(buzzOpensAt !== undefined ? { buzzOpensAt } : {}),
     },
     events: published,
+  };
+}
+
+function resultInterlude(
+  before: QuickGame, game: QuickGame, action: QuickAction, correct: boolean, now: number, extraMs = 0,
+): QuickInterlude | undefined {
+  if (!before.active || (action.type !== 'answer' && action.type !== 'expire')) return undefined;
+  if (action.type === 'expire' && before.phase === 'choosing') return undefined;
+  const playerId = action.type === 'answer' ? action.playerId : before.phase === 'answering' ? before.buzzedPlayerId : null;
+  const resolved = !game.active;
+  const outcome: QuickInterlude['outcome'] = correct ? 'correct' : playerId ? 'incorrect' : 'unanswered';
+  const next: QuickInterlude['next'] = !resolved ? 'steal' : game.phase === 'ended' ? 'end' : 'board';
+  const player = playerId ? game.players.find(item => item.id === playerId) : undefined;
+  const previous = playerId ? before.players.find(item => item.id === playerId) : undefined;
+  const duration = outcome === 'correct' ? INTERLUDE_MS.correct : resolved ? INTERLUDE_MS.resolved : INTERLUDE_MS.steal;
+  return {
+    outcome, next, value: before.active.value, until: now + duration + extraMs,
+    ...(player ? { playerId: player.id, playerName: player.name } : {}),
+    ...(player && previous ? { scoreDelta: player.score - previous.score } : {}),
+    ...(resolved && game.revealedAnswer !== null ? { answer: game.revealedAnswer } : {}),
   };
 }

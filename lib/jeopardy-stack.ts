@@ -12,6 +12,7 @@ import * as route53 from 'aws-cdk-lib/aws-route53';
 import * as route53Targets from 'aws-cdk-lib/aws-route53-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
 import * as eventSources from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as destinations from 'aws-cdk-lib/aws-lambda-destinations';
@@ -53,6 +54,19 @@ export class JeopardyStack extends cdk.Stack {
     const groundedGeneration = !(groundedContext === false || groundedContext === 'false');
     const textModelId = 'us.amazon.nova-2-lite-v1:0';
     const embeddingModelId = 'amazon.titan-embed-text-v2:0';
+    // TypeSafe Jev answers closed-set judgments (answer judging, fit, fact checks, audits); Nova stays the fallback.
+    const jevContext = this.node.tryGetContext('jevDecisions');
+    const jevDecisions = !(jevContext === false || jevContext === 'false');
+    const typesafeKeyName = '/jeopardy/typesafe-api-key';
+    const typesafeKey = ssm.StringParameter.fromSecureStringParameterAttributes(this, 'TypesafeApiKey', {
+      parameterName: typesafeKeyName,
+    });
+    const jevEnvironment: Record<string, string> = jevDecisions ? { TYPESAFE_API_KEY_PARAMETER: typesafeKeyName } : {};
+    // Voiced host (ElevenLabs) for quick games; the API key lives in SSM, never in the template.
+    // Audio is served through the CloudFront distribution, which the isolated stack does not have.
+    const hostVoiceContext = this.node.tryGetContext('hostVoice');
+    const hostVoice = quickGameEnabled && !isolatedTest && !(hostVoiceContext === false || hostVoiceContext === 'false');
+    const elevenLabsKeyName = '/jeopardy/elevenlabs-api-key';
 
     // ── Hosted Zone lookup ──────────────────────────────────────────────────
     const hostedZone = isolatedTest ? undefined : route53.HostedZone.fromLookup(this, 'HostedZone', {
@@ -179,6 +193,7 @@ export class JeopardyStack extends cdk.Stack {
         GROUNDED_GENERATION: groundedGeneration ? 'on' : 'off',
         GENERATION_USER_DAILY_LIMIT: '30',
         GENERATION_GLOBAL_DAILY_LIMIT: '3000',
+        ...jevEnvironment,
       },
       entry: path.join(__dirname, '../lambda/sets/generate.ts'),
       handler: 'handler',
@@ -189,6 +204,7 @@ export class JeopardyStack extends cdk.Stack {
     setsTable.grantReadWriteData(generateSetHandler);
     questionBankTable.grantReadWriteData(generateSetHandler);
     indexBucket.grantRead(generateSetHandler, 'topic-index/*');
+    if (jevDecisions) typesafeKey.grantRead(generateSetHandler);
     generateSetHandler.addToRolePolicy(new iam.PolicyStatement({
       actions: ['bedrock:InvokeModel'],
       resources: [
@@ -253,7 +269,7 @@ export class JeopardyStack extends cdk.Stack {
       ...commonLambdaProps,
       environment: { ...commonLambdaProps.environment, QUICK_GAME_ENABLED: String(quickGameEnabled),
         QUESTION_BANK_TABLE: questionBankTable.tableName, INDEX_BUCKET: indexBucket.bucketName,
-        ...(quickGameEnabled ? { ANSWER_JUDGE_MODEL_ID: textModelId } : {}) },
+        ...(quickGameEnabled ? { ANSWER_JUDGE_MODEL_ID: textModelId, ...jevEnvironment } : {}) },
       // Quick games load the in-memory topic index to build boards.
       ...(quickGameEnabled ? { memorySize: 1769 } : {}),
       entry: path.join(__dirname, '../lambda/websocket/message.ts'),
@@ -267,6 +283,7 @@ export class JeopardyStack extends cdk.Stack {
       questionBankTable.grantReadWriteData(wsDisconnectHandler);
       questionBankTable.grantReadWriteData(wsMsgHandler);
       indexBucket.grantRead(wsMsgHandler, 'topic-index/*');
+      if (jevDecisions) typesafeKey.grantRead(wsMsgHandler);
       // AI fallback for answers the deterministic matcher rejects.
       wsMsgHandler.addToRolePolicy(new iam.PolicyStatement({
         actions: ['bedrock:InvokeModel'],
@@ -361,6 +378,69 @@ export class JeopardyStack extends cdk.Stack {
         path: '/sets/{setId}/host-for-me', methods: [HttpMethod.POST],
         integration: quickHttpIntegration, authorizer: cognitoAuthorizer,
       });
+    }
+
+    let hostAudioBucket: s3.Bucket | undefined;
+    if (hostVoice) {
+      // Separate from the frontend bucket, whose deployment prunes anything it didn't upload.
+      hostAudioBucket = new s3.Bucket(this, 'HostAudioBucket', {
+        blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+        encryption: s3.BucketEncryption.S3_MANAGED,
+        enforceSSL: true,
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
+        lifecycleRules: [{ id: 'ExpireGameLines', prefix: 'host-audio/c/', expiration: cdk.Duration.days(90) }],
+      });
+      const elevenLabsKey = ssm.StringParameter.fromSecureStringParameterAttributes(this, 'ElevenLabsApiKey', {
+        parameterName: elevenLabsKeyName,
+      });
+      const hostEnvironment = {
+        ...commonLambdaProps.environment,
+        HOST_AUDIO_BUCKET: hostAudioBucket.bucketName,
+        ELEVENLABS_API_KEY_PARAMETER: elevenLabsKeyName,
+        HOST_SCRIPT_MODEL_ID: textModelId,
+        HOST_MONTHLY_CHARACTER_LIMIT: '75000',
+        ...jevEnvironment,
+      };
+      const hostEntry = path.join(__dirname, '../lambda/host/handlers.ts');
+      const hostPrepareHandler = new lambdaNodejs.NodejsFunction(this, 'HostPrepareHandler', {
+        ...commonLambdaProps, entry: hostEntry, handler: 'prepareHandler',
+        timeout: cdk.Duration.minutes(2), environment: hostEnvironment,
+      });
+      const hostHttpHandler = new lambdaNodejs.NodejsFunction(this, 'HostHttpHandler', {
+        ...commonLambdaProps, entry: hostEntry, handler: 'httpHandler',
+        timeout: cdk.Duration.seconds(20), environment: hostEnvironment,
+      });
+      for (const handler of [hostPrepareHandler, hostHttpHandler]) {
+        gamesTable.grantReadWriteData(handler);
+        hostAudioBucket.grantReadWrite(handler, 'host-audio/*');
+        elevenLabsKey.grantRead(handler);
+      }
+      if (jevDecisions) typesafeKey.grantRead(hostPrepareHandler);
+      hostPrepareHandler.addToRolePolicy(new iam.PolicyStatement({
+        actions: ['bedrock:InvokeModel'],
+        resources: [
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/${textModelId}`,
+          `arn:aws:bedrock:*::foundation-model/${textModelId.replace(/^us\./, '')}`,
+        ],
+      }));
+      // Only a quick room going from lobby to active (a new game or play-again) starts host preparation.
+      hostPrepareHandler.addEventSource(new eventSources.DynamoEventSource(gamesTable, {
+        startingPosition: lambda.StartingPosition.LATEST,
+        batchSize: 5,
+        retryAttempts: 1,
+        filters: [lambda.FilterCriteria.filter({
+          eventName: lambda.FilterRule.isEqual('MODIFY'),
+          dynamodb: {
+            Keys: { SK: { S: lambda.FilterRule.isEqual('META') } },
+            NewImage: { mode: { S: lambda.FilterRule.isEqual('quick') }, status: { S: lambda.FilterRule.isEqual('active') } },
+            OldImage: { status: { S: lambda.FilterRule.isEqual('lobby') } },
+          },
+        })],
+      }));
+      const hostHttpIntegration = new HttpLambdaIntegration('HostHttpIntegration', hostHttpHandler);
+      for (const route of ['/quick/rooms/{roomCode}/host', '/quick/rooms/{roomCode}/host/reveal']) {
+        httpApi.addRoutes({ path: route, methods: [HttpMethod.POST], integration: hostHttpIntegration });
+      }
     }
 
     // Sets CRUD routes (all require auth)
@@ -488,6 +568,13 @@ export class JeopardyStack extends cdk.Stack {
             originRequestPolicy: cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
             allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
           },
+          ...(hostAudioBucket ? {
+            '/host-audio/*': {
+              origin: origins.S3BucketOrigin.withOriginAccessControl(hostAudioBucket),
+              viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+              cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+            },
+          } : {}),
         },
       });
 
@@ -509,6 +596,7 @@ export class JeopardyStack extends cdk.Stack {
             apiUrl: httpApi.apiEndpoint,
             wsUrl: wsStage.url,
             quickGameEnabled: quickGameEnabled,
+            hostVoiceEnabled: hostVoice,
           }),
         ],
         destinationBucket: frontendBucket,
@@ -552,6 +640,12 @@ export class JeopardyStack extends cdk.Stack {
       value: indexBucket.bucketName,
       description: 'S3 bucket for topic-index question bank versions',
     });
+    if (hostAudioBucket) {
+      new cdk.CfnOutput(this, 'HostAudioBucketName', {
+        value: hostAudioBucket.bucketName,
+        description: 'S3 bucket for voiced host audio; bin/host-library.ts publishes the line library here',
+      });
+    }
     if (isolatedTest) {
       new cdk.CfnOutput(this, 'QuestionBankTableName', { value: questionBankTable.tableName });
       new cdk.CfnOutput(this, 'GamesTableName', { value: gamesTable.tableName });

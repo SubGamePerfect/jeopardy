@@ -1,5 +1,6 @@
 import { randomInt } from 'crypto';
 import { BoardBank, prepareBoard } from '../question-bank/prepare-board';
+import { Difficulty } from '../question-bank/selection';
 import { GameEvent } from './events';
 import { QuickCategory, QuickPlayer, startQuickGame } from './quick-game';
 import { QuickSession, startQuickSession, Timing } from './quick-session';
@@ -27,6 +28,7 @@ export async function prepareQuickGame(
   now: number,
   timing: Timing,
   random: (upperExclusive: number) => number = randomInt,
+  difficulty: Difficulty = 'party',
 ): Promise<PreparedQuickGame> {
   if (!roomCode.trim() || !participants.length ||
       participants.some(({ player, historyId }) => !player.connected || !historyId.trim()) ||
@@ -34,7 +36,7 @@ export async function prepareQuickGame(
     throw new Error('Invalid quick game participants');
   }
   const historyIds = [...new Set(participants.map(({ historyId }) => historyId))];
-  const { board, bankVersion } = await prepareBoard(bank, historyIds, random);
+  const { board, bankVersion } = await prepareBoard(bank, historyIds, random, { difficulty });
   const quickBoard: QuickCategory[] = board.categories.map(({ category, selected }) => ({
     name: category.name,
     slug: category.slug,

@@ -1,5 +1,6 @@
 import { prepareQuickGame, QuickBank, QuickParticipant } from '../lambda/game/quick-generation';
 import { quickGamePublicState } from '../lambda/game/quick-game';
+import { prepareBoard } from '../lambda/question-bank/prepare-board';
 import { BankCategory } from '../lambda/question-bank/generate';
 import { createQuestionRecord } from '../lambda/question-bank/records';
 import { Candidate, QuestionValue, QUESTION_VALUES } from '../lambda/question-bank/selection';
@@ -103,5 +104,30 @@ describe('quick game preparation', () => {
     expect(maxActive).toBe(4);
     const broken: QuickBank = { ...bank, candidates: async () => { throw new Error('database failed'); } };
     await expect(prepareQuickGame(broken, 'ABCD', participants, 1000, timing)).rejects.toThrow('database failed');
+  });
+});
+
+describe('party topic weighting', () => {
+  test('party boards favour topics with more pop-culture or modern questions; classic shuffles uniformly', async () => {
+    // Each group has a plain topic listed before a popular one; equal random draws isolate the weighting.
+    const topics: BankCategory[] = Array.from({ length: 5 }, (_, group) => [0, 1].map(popular => ({
+      id: `v1#g${group}p${popular}`, name: `Topic ${group}${popular ? ' popular' : ''}`, slug: `g${group}p${popular}`,
+      group: `group${group}`, popularShare: popular,
+    }))).flat();
+    const pool = topics.flatMap(category => QUESTION_VALUES.map(value => ({
+      categoryId: category.id, value,
+      question: createQuestionRecord({
+        source: { dataset: 'triviaqa', datasetVersion: 'fixture', recordId: `${category.slug}-${value}` },
+        clue: `Weighted clue ${category.slug} ${value}`, answer: `Weighted answer ${category.slug} ${value}`,
+      }),
+    })));
+    const bank = {
+      categories: async () => topics,
+      candidates: async (category: BankCategory) => pool.filter(candidate => candidate.categoryId === category.id),
+    };
+    const names = async (difficulty: 'party' | 'classic') =>
+      (await prepareBoard(bank, ['u'], upper => upper - 1, { difficulty })).board.categories.map(item => item.category.name);
+    expect((await names('party')).every(name => name.endsWith('popular'))).toBe(true);
+    expect((await names('classic')).some(name => name.endsWith('popular'))).toBe(false);
   });
 });

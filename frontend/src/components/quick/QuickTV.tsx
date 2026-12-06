@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
-import { Loader2, Play, Sparkles, WifiOff } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Home, Loader2, Play, RotateCcw, Sparkles, Volume2, VolumeX, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { JoinQR } from "@/components/JoinQR";
+import { ResultMoment } from "@/components/quick/ResultMoment";
 import { TimerBar, WinnerRevealTV } from "@/components/TVParts";
 import { useCountdown } from "@/hooks/useCountdown";
+import { useHostVoice } from "@/hooks/useHostVoice";
 import { useQuickGame } from "@/hooks/useQuickGame";
 import type { QuickCredentials, QuickState } from "@/hooks/useQuickGame";
 import { cn } from "@/lib/utils";
@@ -43,8 +46,14 @@ function Scoreboard({ game }: { game: QuickState }) {
 }
 
 export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
-  const { lobby, game, deadline, notice, error, connected, send } = useQuickGame(credentials);
+  const { lobby, game, deadline, interlude, notice, error, connected, send, callout, buzzOpensAt } = useQuickGame(credentials);
+  const navigate = useNavigate();
   const { secondsLeft, totalSeconds } = useCountdown(deadline);
+  const calloutDone = useCallback((key: string) => {
+    const split = key.lastIndexOf(":");
+    send({ action: "QUICK_CALLOUT_DONE", categorySlug: key.slice(0, split), value: Number(key.slice(split + 1)) });
+  }, [send]);
+  const voice = useHostVoice(credentials, game, interlude, buzzOpensAt, calloutDone);
   const [starting, setStarting] = useState(false);
   const roomCode = credentials.roomCode;
   const connectedPlayers = lobby?.players.filter((player) => player.connected).length ?? 0;
@@ -81,6 +90,21 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
             JEOPARDY!
           </span>
         </header>
+      )}
+
+      {voice.enabled && (
+        <button
+          type="button"
+          onClick={voice.toggleMute}
+          aria-label={voice.muted ? "Unmute host" : "Mute host"}
+          className={cn(
+            "fixed bottom-4 right-4 z-50 rounded-full border px-4 py-2 flex items-center gap-2 text-xs font-display font-bold uppercase tracking-widest backdrop-blur transition-colors",
+            voice.blocked && !voice.muted ? "border-gold/40 bg-gold/15 text-gold animate-pulse" : "border-white/10 bg-black/30 text-white/40 hover:text-white/70",
+          )}
+        >
+          {voice.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          {voice.blocked && !voice.muted ? "Tap to hear the host" : voice.muted ? "Host muted" : "Host"}
+        </button>
       )}
 
       {(error || notice) && (
@@ -136,6 +160,7 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
               size="xl"
               disabled={!connected || connectedPlayers === 0}
               onClick={() => {
+                voice.unlock();
                 setStarting(true);
                 send({ action: "QUICK_START", capability: credentials.capability });
               }}
@@ -154,11 +179,6 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
         <>
           <Scoreboard game={game} />
           <div className="relative z-10 shrink-0 flex flex-col items-center gap-1 pb-2">
-            {game.revealedAnswer && (
-              <p className="text-on-surface-variant text-lg">
-                Answer: <span className="text-gold font-bold">{game.revealedAnswer}</span>
-              </p>
-            )}
             <p className="font-display font-bold uppercase tracking-widest text-secondary text-sm">
               {playerName(game, game.chooserId) ? `${playerName(game, game.chooserId)} picks the next clue` : "Waiting for a player"}
               {secondsLeft !== null && ` · ${secondsLeft}s`}
@@ -192,7 +212,16 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
         </>
       )}
 
-      {game && game.active && (
+      {game && game.active && callout && (
+        <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center gap-8 px-6 animate-[slide-up_0.3s_ease-out]">
+          <div className="px-10 py-4 bg-[#301a4d]/60 backdrop-blur-md rounded-xl -rotate-1 border-b-4 border-tertiary">
+            <h2 className="font-display font-black text-on-surface text-5xl md:text-6xl tracking-tight uppercase text-center">{activeCategory?.name}</h2>
+          </div>
+          <div className="font-display font-black text-gold text-8xl md:text-9xl drop-shadow-[0_4px_30px_rgba(234,179,8,0.35)]">${game.active.value}</div>
+        </div>
+      )}
+
+      {game && game.active && !callout && (
         <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center px-6 pt-4 pb-4 gap-4 overflow-hidden animate-[slide-up_0.3s_ease-out]">
           <div className="shrink-0 text-center">
             <span className="font-display font-extrabold text-tertiary tracking-[0.2em] text-xs uppercase mb-2 block">CATEGORY</span>
@@ -231,11 +260,36 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
         </div>
       )}
 
-      {game && game.phase === "ended" && (
+      {game && interlude && (
+        <ResultMoment moment={interlude} chooser={playerName(game, game.chooserId)} variant="tv" />
+      )}
+
+      {game && game.phase === "ended" && !interlude && (
         <WinnerRevealTV
           finalScores={Object.fromEntries(game.players.map((player) => [player.id, player.score]))}
           players={game.players.map((player) => ({ connId: player.id, playerName: player.name }))}
-        />
+        >
+          <div className="flex flex-wrap justify-center gap-4 mt-6">
+            <Button
+              variant="gold"
+              size="xl"
+              onClick={() => navigate(credentials.setId ? `/sets/${encodeURIComponent(credentials.setId)}/host-for-me` : "/quick")}
+              className="gap-3 font-display font-black uppercase tracking-wider rounded-2xl px-10"
+            >
+              <RotateCcw className="w-5 h-5" />
+              Play again
+            </Button>
+            <Button
+              variant="outline"
+              size="xl"
+              onClick={() => navigate("/")}
+              className="gap-3 font-display font-black uppercase tracking-wider rounded-2xl px-10"
+            >
+              <Home className="w-5 h-5" />
+              Main menu
+            </Button>
+          </div>
+        </WinnerRevealTV>
       )}
     </div>
   );

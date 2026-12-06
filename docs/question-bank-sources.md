@@ -20,6 +20,32 @@ attestation does not supply those details; do not invent them. All three sources
 are required for the planned release. Do not copy search snippets or evidence
 merely because their dataset references them.
 
+## Open Trivia DB
+
+[Open Trivia DB](https://opentdb.com/) questions are licensed
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This adds two
+obligations:
+
+- **Attribution.** The Home page credits Open Trivia DB and links the license.
+  Keep it while any `opentdb` question is in the active bank.
+- **Share-alike.** Clues adapted from these questions (copy-edited by the
+  polish step) are derivatives and stay under CC BY-SA 4.0.
+
+`bin/opentdb-fetch.ts` downloads only the site's *verified* questions (about
+5,300 of 21,700), one session token per category, respecting the API's rate
+limit. `lambda/question-bank/opentdb.ts` then drops true/false questions and
+multiple-choice questions that depend on their options ("Which of these…",
+"…except", "All of the above"), because the game shows no options. The
+remaining questions go through the same labeling, polish verdicts, embedding and
+era labels as the other sources.
+
+Sources considered and not used:
+
+- **The Trivia API** is licensed CC BY-NC 4.0 and offers no bulk export on its
+  free tier. It stays out until bulk access and terms are confirmed.
+- **Jeopardy clue archives** (for example the jwolle1 dataset) reproduce
+  broadcast material and are excluded for the same reason as SearchQA.
+
 On 2026-11-27 the upstream TriviaQA page advertised an unfiltered version 1.0
 archive (604 MB); the SearchQA dataset card advertised 3.31 GB of raw archives.
 The original Quasar host did not resolve during this check. Hugging Face's

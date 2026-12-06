@@ -12,6 +12,8 @@ export interface GameSet {
 export interface Category {
   name: string;
   slug: string;
+  /** Steers generation (what the category is about); shown only in the set editor, never to players. */
+  hint?: string;
   questions: Question[];
 }
 

@@ -3,6 +3,7 @@ import { DynamoDBDocumentClient, GetCommand, QueryCommand, TransactWriteCommand,
 import { createQuestionRecord } from '../lambda/question-bank/records';
 import { Candidate, QuestionValue } from '../lambda/question-bank/selection';
 import { BankUnavailableError } from '../lambda/question-bank/store';
+import { Wikipedia } from '../lambda/question-bank/wikipedia';
 import { createGenerateHandler, GenerateDeps } from '../lambda/sets/generate';
 
 function candidate(id: string, value: QuestionValue, categoryId = 'v1#seed:x'): Candidate {
@@ -39,9 +40,12 @@ describe('saved-set generation handler', () => {
   let quotaFails: boolean;
   const send = jest.fn();
   const map = jest.fn();
+  const profile = jest.fn();
   const bank = { categories: jest.fn(), candidates: jest.fn() };
   const converse = jest.fn();
   const fetcher = jest.fn();
+  let replies: string[];
+  let auditReplies: string[];
   let deps: GenerateDeps;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const transactions = (): { input: { TransactItems: any[] } }[] => send.mock.calls.map(([command]) => command).filter(command => command instanceof TransactWriteCommand) as never;
@@ -60,15 +64,20 @@ describe('saved-set generation handler', () => {
       if (command instanceof TransactWriteCommand) return {};
       throw new Error('Unexpected command');
     });
+    replies = [];
+    auditReplies = [];
+    converse.mockImplementation(async (system: string) =>
+      (system.startsWith('You review a Jeopardy-style board') ? auditReplies : replies).shift() ?? '[]');
+    profile.mockResolvedValue({ profile: { kind: 'topic', description: 'Spaceflight history.', topics: ['science.space'], answerTypes: [] } });
     map.mockImplementation(async (request: { values: QuestionValue[] }) => ({
       profile: { kind: 'topic', description: 'Spaceflight history', topics: ['science.space'], answerTypes: [] },
       categoryId: 'v1#seed:x', bankVersion: 'v1', suggestions: ['Space & astronomy'],
-      selected: request.values.map(value => candidate('space', value)), missing: [],
+      selected: request.values.map(value => candidate('space', value)), missing: [], reserves: [],
     }));
     deps = {
       db: { send } as unknown as DynamoDBDocumentClient, setsTable: 'sets', bankTable: 'bank',
-      bank: bank as unknown as GenerateDeps['bank'], mapper: { map } as unknown as GenerateDeps['mapper'],
-      model: { converse, embed: jest.fn() }, fetcher: fetcher as unknown as typeof fetch, grounded: false,
+      bank: bank as unknown as GenerateDeps['bank'], mapper: { map, profile } as unknown as GenerateDeps['mapper'],
+      model: { converse, embed: jest.fn() }, wikipedia: new Wikipedia(fetcher), grounded: false,
       limits: { perUser: 30, global: 1000 },
     };
   });
@@ -84,9 +93,10 @@ describe('saved-set generation handler', () => {
     expect(result).toMatchObject({ statusCode: 200 });
     expect(map).toHaveBeenCalledWith(expect.objectContaining({
       name: 'Space exploration', values: [200, 300, 400, 500], orderByDifficulty: false,
-      examples: [{ clue: 'First person in space', answer: 'Yuri Gagarin' }],
+      examples: [{ clue: 'First person in space', answer: 'Yuri Gagarin' }], difficulty: 'party',
     }));
     const payload = JSON.parse(String((result as { body: string }).body));
+    expect(payload.interpretation).toBe('Spaceflight history.');
     expect(payload.category.questions[0]).toEqual(partial.questions[0]);
     expect(payload.category.questions.map((question: { value: number }) => question.value)).toEqual([100, 200, 300, 400, 500]);
     expect(payload.category.questions[1].bankOrigin).toMatchObject({ bankVersion: 'v1', aliases: ['Alias space 200'] });
@@ -101,18 +111,20 @@ describe('saved-set generation handler', () => {
   test('returns suggestions instead of saving when nothing relevant is found', async () => {
     map.mockImplementationOnce(async (request: { values: QuestionValue[] }) => ({
       profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
-      suggestions: ['Space & astronomy'], selected: [], missing: [...request.values],
+      suggestions: ['Space & astronomy'], selected: [], missing: [...request.values], reserves: [],
     }));
     const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
     expect(result).toMatchObject({ statusCode: 422 });
-    expect(JSON.parse(String((result as { body: string }).body)).suggestions).toEqual(['Space & astronomy']);
+    expect(JSON.parse(String((result as { body: string }).body))).toMatchObject({
+      reason: 'no-questions', interpretation: 'Spaceflight history.', suggestions: ['Space & astronomy'],
+    });
     expect(transactions()).toHaveLength(0);
   });
 
   test('saves a partial fill and reports the values still missing', async () => {
     map.mockImplementationOnce(async () => ({
       profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
-      suggestions: [], selected: [candidate('space', 200)], missing: [300, 400, 500],
+      suggestions: [], selected: [candidate('space', 200)], missing: [300, 400, 500], reserves: [],
     }));
     const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
     expect(JSON.parse(String((result as { body: string }).body))).toMatchObject({ missingValues: [300, 400, 500] });
@@ -127,8 +139,21 @@ describe('saved-set generation handler', () => {
       Item: { SK: 'CATEGORY#famous-bridges' }, ConditionExpression: 'attribute_not_exists(PK)',
     });
     expect(await handler(event({ body: { name: 'SPACE exploration' } }))).toMatchObject({ statusCode: 409 });
-    expect(await handler(event({ body: { name: 'x'.repeat(61) } }))).toMatchObject({ statusCode: 400 });
+    expect(await handler(event({ body: { name: 'x'.repeat(81) } }))).toMatchObject({ statusCode: 400 });
+    expect(await handler(event({ body: { name: 'Bridges', difficulty: 'impossible' } }))).toMatchObject({ statusCode: 400 });
     expect(await handler(event({ body: { name: '!!!' } }))).toMatchObject({ statusCode: 400 });
+  });
+
+  test('a category hint steers generation but stays out of the title', async () => {
+    categories = [{ ...partial, hint: 'NASA and Soviet missions' }];
+    const handler = createGenerateHandler(deps);
+    const filled = JSON.parse(String((await handler(event({ slug: 'space-exploration' })) as { body: string }).body));
+    expect(profile).toHaveBeenLastCalledWith('Space exploration (NASA and Soviet missions)', expect.anything());
+    expect(filled.category).toMatchObject({ name: 'Space exploration', hint: 'NASA and Soviet missions' });
+    const created = JSON.parse(String((await handler(event({ body: { name: 'Katseye', hint: ' K-pop (girl) group ' } })) as { body: string }).body));
+    expect(map).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Katseye (K-pop girl group)' }));
+    expect(created.category).toMatchObject({ name: 'Katseye', slug: 'katseye', hint: 'K-pop (girl) group' });
+    expect(await handler(event({ body: { name: 'Katseye', hint: 'x'.repeat(201) } }))).toMatchObject({ statusCode: 400 });
   });
 
   test('enforces the daily generation quota before calling the model', async () => {
@@ -141,19 +166,22 @@ describe('saved-set generation handler', () => {
     deps.grounded = true;
     map.mockImplementationOnce(async () => ({
       profile: { kind: 'topic', description: 'Spaceflight', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
-      suggestions: [], selected: [candidate('space', 200), candidate('space', 300), candidate('space', 400)], missing: [500],
+      suggestions: [], selected: [candidate('space', 200), candidate('space', 300), candidate('space', 400)], missing: [500], reserves: [],
     }));
     const extract = 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong. ' + 'More text. '.repeat(20);
     fetcher.mockImplementation(async (url: string) => ({
       ok: true, status: 200,
-      json: async () => url.includes('list=search')
-        ? { query: { search: [{ pageid: 1 }] } }
-        : { query: { pages: [{ title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11', extract }] } },
+      json: async () => url.includes('generator=search')
+        ? { query: { pages: [{ index: 1, title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11' }] } }
+        : url.includes('prop=extracts')
+          ? { query: { pages: [{ title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11', extract }] } }
+          : { query: { pages: [] } },
     }));
-    converse
-      .mockResolvedValueOnce(JSON.stringify([{ clue: 'This astronaut commanded the first crewed Moon landing mission', answer: 'Neil Armstrong', page: 1,
-        evidence: 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong.', percentCorrect: 15 }]))
-      .mockResolvedValueOnce('[[0, true]]');
+    replies = [
+      JSON.stringify([{ clue: 'This astronaut commanded the first crewed Moon landing mission', answer: 'Neil Armstrong', passage: 1,
+        evidence: 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong.', percentCorrect: 15 }]),
+      '[[0, true]]',
+    ];
     const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
     const payload = JSON.parse(String((result as { body: string }).body));
     expect(payload).toMatchObject({ missingValues: [], generatedCount: 1 });
@@ -162,6 +190,107 @@ describe('saved-set generation handler', () => {
       bankOrigin: { bankVersion: 'generated', generated: { sourceUrl: 'https://en.wikipedia.org/wiki/Apollo_11' } },
     });
     expect(transactions()[0].input.TransactItems).toHaveLength(3 + 3 * 2);
+  });
+
+  test('refuses wordplay categories with an explanation instead of off-topic questions', async () => {
+    profile.mockResolvedValueOnce({ profile: { kind: 'wordplay', description: 'Words that rhyme with cat.', topics: [], answerTypes: [] } });
+    const result = await createGenerateHandler(deps)(event({ body: { name: 'Rhymes with cat' } }));
+    expect(result).toMatchObject({ statusCode: 422 });
+    expect(JSON.parse(String((result as { body: string }).body))).toMatchObject({ reason: 'wordplay', interpretation: 'Words that rhyme with cat.' });
+    expect(map).not.toHaveBeenCalled();
+  });
+
+  test('passes difficulty through and drops a clue that gives away another answer when no reserve fits', async () => {
+    const leaky = candidate('space', 300);
+    leaky.question = { ...leaky.question, clue: 'Yuri Gagarin flew on this spacecraft in 1961' };
+    map.mockImplementationOnce(async () => ({
+      profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
+      suggestions: [], selected: [candidate('space', 200), leaky, candidate('space', 400), candidate('space', 500)], missing: [], reserves: [],
+    }));
+    const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration', body: { difficulty: 'classic' } }));
+    expect(map).toHaveBeenCalledWith(expect.objectContaining({ difficulty: 'classic' }));
+    const payload = JSON.parse(String((result as { body: string }).body));
+    expect(payload.missingValues).toEqual([300]);
+    expect(payload.category.questions.map((question: { value: number }) => question.value)).toEqual([100, 200, 400, 500]);
+  });
+
+  test('refills a slot the audit emptied with a grounded clue that does not cue the rest of the board', async () => {
+    deps.grounded = true;
+    const leaky = candidate('space', 300);
+    leaky.question = { ...leaky.question, clue: 'Yuri Gagarin flew on this spacecraft in 1961' };
+    map.mockImplementationOnce(async () => ({
+      profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
+      suggestions: [], selected: [candidate('space', 200), leaky, candidate('space', 400), candidate('space', 500)], missing: [], reserves: [],
+    }));
+    const extract = 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong. ' +
+      'Vostok 1 carried Yuri Gagarin into orbit in 1961. ' + 'More text. '.repeat(20);
+    fetcher.mockImplementation(async (url: string) => ({
+      ok: true, status: 200,
+      json: async () => url.includes('generator=search')
+        ? { query: { pages: [{ index: 1, title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11' }] } }
+        : url.includes('prop=extracts')
+          ? { query: { pages: [{ title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11', extract }] } }
+          : { query: { pages: [] } },
+    }));
+    replies = [
+      JSON.stringify([
+        { clue: 'This spacecraft carried Yuri Gagarin into orbit in 1961', answer: 'Vostok 1', passage: 1,
+          evidence: 'Vostok 1 carried Yuri Gagarin into orbit in 1961.', percentCorrect: 60 },
+        { clue: 'This astronaut commanded the first crewed Moon landing mission', answer: 'Neil Armstrong', passage: 1,
+          evidence: 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong.', percentCorrect: 60 },
+      ]),
+      '[[0, true]]',
+    ];
+    const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
+    const payload = JSON.parse(String((result as { body: string }).body));
+    expect(payload).toMatchObject({ missingValues: [], generatedCount: 1 });
+    expect(payload.category.questions[2]).toMatchObject({ value: 300, answer: 'Neil Armstrong' });
+  });
+
+  test('keeps topping up when a round writes nothing usable', async () => {
+    deps.grounded = true;
+    const leaky = candidate('space', 300);
+    leaky.question = { ...leaky.question, clue: 'Yuri Gagarin flew on this spacecraft in 1961' };
+    map.mockImplementationOnce(async () => ({
+      profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
+      suggestions: [], selected: [candidate('space', 200), leaky, candidate('space', 400), candidate('space', 500)], missing: [], reserves: [],
+    }));
+    const extract = 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong. ' +
+      'More text. '.repeat(20);
+    fetcher.mockImplementation(async (url: string) => ({
+      ok: true, status: 200,
+      json: async () => url.includes('generator=search')
+        ? { query: { pages: [{ index: 1, title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11' }] } }
+        : url.includes('prop=extracts')
+          ? { query: { pages: [{ title: 'Apollo 11', fullurl: 'https://en.wikipedia.org/wiki/Apollo_11', extract }] } }
+          : { query: { pages: [] } },
+    }));
+    replies = [
+      '[]',
+      JSON.stringify([{ clue: 'This astronaut commanded the first crewed Moon landing mission', answer: 'Neil Armstrong', passage: 1,
+        evidence: 'Apollo 11 was the spaceflight that first landed humans on the Moon in 1969, commanded by Neil Armstrong.', percentCorrect: 60 }]),
+      '[[0, true]]',
+    ];
+    const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
+    const payload = JSON.parse(String((result as { body: string }).body));
+    expect(payload).toMatchObject({ missingValues: [], generatedCount: 1 });
+    expect(payload.category.questions[2]).toMatchObject({ value: 300, answer: 'Neil Armstrong' });
+  });
+
+  test('swaps a clue the model audit flags for an unused reserve', async () => {
+    const reserve = candidate('reserve', 400);
+    map.mockImplementationOnce(async (request: { values: QuestionValue[] }) => ({
+      profile: { kind: 'topic', description: 'x', topics: [], answerTypes: [] }, categoryId: 'v1#seed:x', bankVersion: 'v1',
+      suggestions: [], selected: request.values.map(value => candidate('space', value)), missing: [], reserves: [reserve],
+    }));
+    // Items are numbered in order: the kept $100 clue is i0, so the $500 clue is i4.
+    auditReplies = [JSON.stringify([{ id: 'i4', problem: 'ambiguous', other: null }])];
+    const result = await createGenerateHandler(deps)(event({ slug: 'space-exploration' }));
+    const payload = JSON.parse(String((result as { body: string }).body));
+    expect(payload.missingValues).toEqual([]);
+    expect(payload.category.questions[4]).toMatchObject({ value: 500, answer: 'Synthetic answer reserve 400' });
+    // The swapped-in clue was re-checked by a second audit call.
+    expect(converse).toHaveBeenCalledTimes(2);
   });
 
   test('generates a random new category from a bank topic not already in the set', async () => {

@@ -8,6 +8,8 @@ export interface BankCategory {
   slug: string;
   /** Broad topic group, used to keep a board's categories varied. */
   group?: string;
+  /** Share of the topic's pool that is pop-culture or from 2000 on, when the bank has era/audience labels. */
+  popularShare?: number;
 }
 
 export interface GeneratedCategory {

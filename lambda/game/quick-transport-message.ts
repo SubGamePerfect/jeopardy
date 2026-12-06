@@ -3,9 +3,11 @@ import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 import { S3IndexStore, TopicBank } from '../question-bank/topic-bank';
+import { BedrockModelClient } from '../question-bank/bedrock';
 import { QuestionValue, QUESTION_VALUES } from '../question-bank/selection';
-import { applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
-import { AnswerModel, bedrockAnswerModel } from './answer-judge';
+import { applyQuickCalloutDone, applyQuickPlayerAction, QuickPlayerAction } from './quick-actions';
+import { AnswerModel, bedrockAnswerModel, jevAnswerModel } from './answer-judge';
+import { JEV_MODEL, jevFromEnvironment } from '../question-bank/jev';
 import { cachingAnswerModel } from './answer-cache';
 import { lookupQuickConnection } from './quick-connections';
 import { quickGamePublicState } from './quick-game';
@@ -16,7 +18,13 @@ import { QUICK_TIMING } from './quick-timing';
 
 let cachedBank: TopicBank | undefined;
 function topicBank(ddb: DynamoDBDocumentClient, bankTable: string): TopicBank {
-  cachedBank ??= new TopicBank(ddb, bankTable, new S3IndexStore(new S3Client({}), process.env.INDEX_BUCKET!));
+  const modelId = process.env.ANSWER_JUDGE_MODEL_ID;
+  // The board audit reuses the answer judge's text model; without it only deterministic checks run.
+  cachedBank ??= new TopicBank(ddb, bankTable, new S3IndexStore(new S3Client({}), process.env.INDEX_BUCKET!), {
+    ...(modelId ? {
+      auditModel: new BedrockModelClient(new BedrockRuntimeClient({}), modelId, 'amazon.titan-embed-text-v2:0', jevFromEnvironment()),
+    } : {}),
+  });
   return cachedBank;
 }
 
@@ -24,7 +32,13 @@ let cachedAnswerModel: AnswerModel | undefined;
 function answerModel(ddb: DynamoDBDocumentClient, bankTable: string): AnswerModel | undefined {
   const modelId = process.env.ANSWER_JUDGE_MODEL_ID;
   if (!modelId) return undefined;
-  cachedAnswerModel ??= cachingAnswerModel(ddb, bankTable, bedrockAnswerModel(new BedrockRuntimeClient({}), modelId), modelId);
+  if (!cachedAnswerModel) {
+    const bedrock = bedrockAnswerModel(new BedrockRuntimeClient({}), modelId);
+    const jev = jevFromEnvironment();
+    cachedAnswerModel = jev
+      ? cachingAnswerModel(ddb, bankTable, jevAnswerModel(jev, bedrock), `${JEV_MODEL} (fallback ${modelId})`)
+      : cachingAnswerModel(ddb, bankTable, bedrock, modelId);
+  }
   return cachedAnswerModel;
 }
 
@@ -76,6 +90,14 @@ export async function handleQuickTransportMessage(
       state: quickGamePublicState(started.session.game), revision: started.session.revision,
       deadline: started.session.deadline, repeatedParticipantHistory: started.repeatedParticipantHistory,
     } };
+  }
+  if (message.action === 'QUICK_CALLOUT_DONE') {
+    if (connection.role !== 'display' || typeof message.categorySlug !== 'string' || !isValue(message.value)) {
+      throw new Error('Invalid quick game action');
+    }
+    const result = await applyQuickCalloutDone(ddb, gamesTable, bankTable, roomCode, connectionId,
+      message.categorySlug, message.value, QUICK_TIMING, clock);
+    return { action: 'QUICK_ACTION_APPLIED', payload: { revision: result.revision } };
   }
   if (connection.role !== 'player') throw new Error('Player authorization required');
   let action: QuickPlayerAction;

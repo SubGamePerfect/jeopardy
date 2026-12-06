@@ -10,11 +10,13 @@ export interface RuntimeConfig {
   apiUrl: string;
   wsUrl: string;
   quickGameEnabled: boolean;
+  hostVoiceEnabled?: boolean;
 }
 
 export let API_URL = import.meta.env.VITE_API_URL as string;
 export let WS_URL = import.meta.env.VITE_WS_URL as string;
 export let QUICK_GAME_ENABLED = import.meta.env.VITE_QUICK_GAME_ENABLED === 'true';
+export let HOST_VOICE_ENABLED = import.meta.env.VITE_HOST_VOICE_ENABLED === 'true';
 
 export const amplifyConfig = {
   Auth: {
@@ -47,4 +49,5 @@ export async function loadRuntimeConfig(): Promise<void> {
   API_URL = config.apiUrl;
   WS_URL = config.wsUrl;
   QUICK_GAME_ENABLED = config.quickGameEnabled === true;
+  HOST_VOICE_ENABLED = config.hostVoiceEnabled === true;
 }

@@ -4,12 +4,13 @@ import { GameEvent } from './events';
 import { QuickBank, prepareQuickGame } from './quick-generation';
 import { readQuickLobbySnapshot } from './quick-lobby-snapshot';
 import { persistQuickStart } from './quick-persistence';
-import { startQuickSession, Timing } from './quick-session';
+import { startQuickSession, Timing, withHostPacing } from './quick-session';
 import { retryQuickConflict } from './quick-retry';
 import { parseQuickSettings, quickSettingsTiming } from './quick-settings';
 import { verifyRoomCapability } from './room-capability';
 import { savedBoardCategories } from './saved-board';
 import { startQuickGame } from './quick-game';
+import { hostPersona } from '../host/hosts';
 
 export async function startQuickLobby(
   ddb: DynamoDBDocumentClient,
@@ -93,12 +94,13 @@ async function startQuickLobbyOnce(
     bankVersion: null, questionIds: [],
     historyIds: [...new Set(snapshot.participants.map(({ historyId }) => historyId))],
     repeatedParticipantHistory: false,
-  } : await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), roomTiming, random);
+  } : await prepareQuickGame(bank, roomCode, snapshot.participants, clock(), roomTiming, random, settings?.difficulty ?? 'party');
   const committedAt = clock();
   const started = startQuickSession(roomCode, prepared.session.game, committedAt, roomTiming);
   if (saved) started.session.questionSource = 'set';
   if (settings) {
     started.session = { ...started.session, timing: roomTiming, wrongAnswerPenalty: settings.wrongAnswerPenalty };
+    if (hostPersona(settings.host)) started.session = withHostPacing(started.session, committedAt, roomTiming);
   }
   const next = { ...prepared, ...started };
   await persistQuickStart(ddb, gamesTable, bankTable, roomCode, snapshot.revision, next, snapshot.ttl, committedAt, displayConnectionId);
