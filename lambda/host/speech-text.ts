@@ -45,13 +45,18 @@ export function spokenWords(text: string): number {
   return text.replace(/\[[^\]]*\]/g, ' ').split(/\s+/).filter(Boolean).length;
 }
 
-export function clueReading(category: string, value: number, clue: string): string {
-  return `${plainSpeech(category, 80)}, for ${dollarWords(value)}. ${plainSpeech(clue, 400)}`;
+/** Said quickly while the TV shows the category and value; buzzing opens when the clue itself starts. */
+export function clueCallout(category: string, value: number): string {
+  return `${plainSpeech(category, 80)}, for ${numberWords(value)}.`;
+}
+
+export function clueBody(clue: string): string {
+  return plainSpeech(clue, 400);
 }
 
 /** Measured on the probe clips: about 68 ms of audio per spoken character. */
 const MS_PER_CHARACTER = 68;
 
-export function estimatedSpeechMs(text: string): number {
-  return Math.round(text.replace(/\[[^\]]*\]/g, '').length * MS_PER_CHARACTER);
+export function estimatedSpeechMs(text: string, msPerCharacter = MS_PER_CHARACTER): number {
+  return Math.round(text.replace(/\[[^\]]*\]/g, '').length * msPerCharacter);
 }

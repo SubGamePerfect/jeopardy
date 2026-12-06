@@ -94,6 +94,9 @@ export async function readQuickGameState(
     revision: room.quickRevision,
     deadline: room.quickSession.deadline,
     interlude: room.quickSession.interlude ?? null,
+    // Relative, so each device times the buzzer off its own clock rather than trusting it matches the server's.
+    buzzOpensInMs: typeof room.quickSession.buzzOpensAt === 'number' && room.quickSession.buzzOpensAt > now
+      ? room.quickSession.buzzOpensAt - now : 0,
     events,
     nextSequence: events.length ? events[events.length - 1].sequence : afterSequence,
     latestSequence: lastSequence,

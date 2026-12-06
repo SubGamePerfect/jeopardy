@@ -1,7 +1,7 @@
 import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { QuickGame } from '../lambda/game/quick-game';
-import { clueReadMs, HOST_PACING, startQuickSession, withHostPacing } from '../lambda/game/quick-session';
+import { HOST_PACING, hostClueTiming, startQuickSession, transitionQuickSession, withHostPacing } from '../lambda/game/quick-session';
 import { parseQuickSettings } from '../lambda/game/quick-settings';
 import { decideSpeakableNames } from '../lambda/question-bank/decisions';
 import { DecisionModel, JevError } from '../lambda/question-bank/jev';
@@ -75,7 +75,31 @@ describe('host settings and pacing', () => {
     const long = game();
     long.board[0].questions[0].clue = 'word '.repeat(200);
     long.active = { categorySlug: 'history', value: 200 };
-    expect(clueReadMs(long)).toBe(HOST_PACING.maxReadMs);
+    expect(hostClueTiming(long).readMs).toBe(HOST_PACING.maxReadMs);
+  });
+
+  test('buzzing opens once the category callout ends; the buzz timer starts after the clue is read', () => {
+    const timing = { chooseMs: 20_000, buzzMs: 30_000, answerMs: 40_000 };
+    const paced = withHostPacing(startQuickSession('ABCD', game(), 0, timing).session, 0, timing);
+    const selected = transitionQuickSession('ABCD', paced,
+      { type: 'select', playerId: 'p0', categorySlug: 'history', value: 200 }, 10_000, timing, () => 0).session;
+    const { calloutMs, readMs } = hostClueTiming(selected.game);
+    expect(calloutMs).toBeGreaterThan(HOST_PACING.calloutGapMs);
+    expect(selected.buzzOpensAt).toBe(10_000 + calloutMs);
+    expect(selected.deadline).toBe(10_000 + calloutMs + readMs + timing.buzzMs);
+    expect(() => transitionQuickSession('ABCD', selected, { type: 'buzz', playerId: 'p1' }, 10_000 + calloutMs - 1, timing, () => 0))
+      .toThrow('Wait for the clue');
+    const buzzed = transitionQuickSession('ABCD', selected, { type: 'buzz', playerId: 'p1' }, 10_000 + calloutMs, timing, () => 0).session;
+    expect(buzzed.game.buzzedPlayerId).toBe('p1');
+  });
+
+  test('without a voiced host buzzing opens immediately', () => {
+    const timing = { chooseMs: 20_000, buzzMs: 30_000, answerMs: 40_000 };
+    const session = startQuickSession('ABCD', game(), 0, timing).session;
+    const selected = transitionQuickSession('ABCD', session,
+      { type: 'select', playerId: 'p0', categorySlug: 'history', value: 200 }, 1000, timing, () => 0).session;
+    expect(selected.buzzOpensAt).toBeUndefined();
+    expect(transitionQuickSession('ABCD', selected, { type: 'buzz', playerId: 'p1' }, 1000, timing, () => 0).session.game.phase).toBe('answering');
   });
 });
 
@@ -105,7 +129,11 @@ describe('host preparation', () => {
     expect(tasks.some(task => task.text.includes('Grace'))).toBe(false);
     const clues = tasks.filter(task => task.label === 'clue');
     expect(clues).toHaveLength(10);
-    expect(clues[0].text).toContain('two hundred dollars');
+    expect(clues[0].text).toBe('A history clue');
+    const callouts = tasks.filter(task => task.label === 'callout');
+    expect(callouts).toHaveLength(10);
+    expect(callouts[0]).toMatchObject({ text: 'HISTORY, for two hundred.', callout: true });
+    expect(tasks.indexOf(callouts[0]) + 1).toBe(tasks.indexOf(clues[0]));
     expect(tasks[tasks.length - 1]).toMatchObject({ label: 'pun', text: 'A pun' });
   });
 

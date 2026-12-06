@@ -17,7 +17,8 @@ export const LIBRARY_PREFIX = 'host-audio/lib/';
 /** Same voice, model, settings and text always produce the same key, so a clip is only ever paid for once. */
 export function lineKey(persona: HostPersona, text: string, prefix = DYNAMIC_PREFIX): string {
   const digest = createHash('sha256')
-    .update([persona.voiceId, persona.modelId, persona.settings.stability, persona.settings.similarity_boost, text].join('|'))
+    .update([persona.voiceId, persona.modelId, persona.settings.stability, persona.settings.similarity_boost,
+      ...(persona.settings.speed === undefined ? [] : [`speed=${persona.settings.speed}`]), text].join('|'))
     .digest('base64url')
     .slice(0, 32);
   return `${prefix}${persona.id}/${digest}.mp3`;

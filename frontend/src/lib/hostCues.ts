@@ -12,6 +12,8 @@ export interface HostSheet {
   intro?: Cue;
   names: Record<string, { pick?: Cue[]; winner?: Cue }>;
   clues: Record<string, Cue>;
+  /** Quick "Category, for N." lines played before each clue while the buzzer is closed. */
+  callouts?: Record<string, Cue>;
   puns: Record<string, Cue>;
   reveals: Record<string, Cue>;
 }
@@ -63,7 +65,7 @@ export function validSheet(value: unknown): value is HostSheet {
     cueMap(sheet.names, item => !!item && typeof item === "object" &&
       ((item as { pick?: unknown }).pick === undefined || (Array.isArray((item as { pick: unknown[] }).pick) && (item as { pick: unknown[] }).pick.every(cue))) &&
       ((item as { winner?: unknown }).winner === undefined || cue((item as { winner: unknown }).winner))) &&
-    cueMap(sheet.clues, cue) && cueMap(sheet.puns, cue) && cueMap(sheet.reveals, cue);
+    cueMap(sheet.clues, cue) && (sheet.callouts === undefined || cueMap(sheet.callouts, cue)) && cueMap(sheet.puns, cue) && cueMap(sheet.reveals, cue);
 }
 
 /** What changed between two TV states, in the order the host should react. */

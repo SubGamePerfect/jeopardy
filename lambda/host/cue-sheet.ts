@@ -20,6 +20,8 @@ export interface CueSheet {
   intro?: Cue;
   /** Player name → name-specific lines; missing names fall back to library lines. */
   names: Record<string, { pick?: Cue[]; winner?: Cue }>;
+  /** Clue key → the quick "Category, for $X" said before the clue; absent on sheets from before callouts existed. */
+  callouts: Record<string, Cue>;
   /** Clue key (see `clueKey`) → the host reading the clue. Keyed like the TV's board, so question ids stay server-side. */
   clues: Record<string, Cue>;
   /** Clue key → a pun spoken after a correct answer. */

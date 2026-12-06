@@ -39,7 +39,9 @@ function snapshot(game: QuickState, interlude: QuickInterlude | null): HostSnaps
  * Voices the TV: plays the room's pre-rendered host lines in response to game events.
  * Audio only plays on the display, after a click has unlocked it (Start, or the unmute button).
  */
-export function useHostVoice(credentials: QuickCredentials, game: QuickState | null, interlude: QuickInterlude | null) {
+export function useHostVoice(
+  credentials: QuickCredentials, game: QuickState | null, interlude: QuickInterlude | null, buzzOpensAt: number | null = null,
+) {
   const enabled = !!credentials.host;
   const [sheet, setSheet] = useState<HostSheet | null>(null);
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
@@ -54,6 +56,9 @@ export function useHostVoice(credentials: QuickCredentials, game: QuickState | n
   const stealSeen = useRef(false);
   const introDeadline = useRef<number | null>(null);
   const lastChooser = useRef<string | null>(null);
+  const clueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const opensAtRef = useRef(buzzOpensAt);
+  opensAtRef.current = buzzOpensAt;
   sheetRef.current = sheet;
   mutedRef.current = muted;
 
@@ -79,6 +84,8 @@ export function useHostVoice(credentials: QuickCredentials, game: QuickState | n
   }, [element]);
 
   const stop = useCallback(() => {
+    if (clueTimer.current) clearTimeout(clueTimer.current);
+    clueTimer.current = null;
     queue.current = [];
     const player = audio.current;
     if (player && !player.paused) player.pause();
@@ -121,7 +128,11 @@ export function useHostVoice(credentials: QuickCredentials, game: QuickState | n
     if (!enabled) return;
     const player = element();
     player.onended = playNext;
-    return () => { player.onended = null; player.pause(); };
+    return () => {
+      player.onended = null;
+      player.pause();
+      if (clueTimer.current) clearTimeout(clueTimer.current);
+    };
   }, [element, enabled, playNext]);
 
   // Poll the cue sheet until every line is rendered; renders land a few seconds into the game.
@@ -167,7 +178,19 @@ export function useHostVoice(credentials: QuickCredentials, game: QuickState | n
         lastKey.current = event.key;
         stealSeen.current = false;
         introDeadline.current = null;
-        say([current?.clues[event.key]], true);
+        const clue = current?.clues[event.key];
+        const wait = (opensAtRef.current ?? 0) - Date.now();
+        if (wait > 0) {
+          // The callout plays while the buzzer is closed; the clue starts as buzzing opens.
+          stop();
+          say([current?.callouts?.[event.key]]);
+          clueTimer.current = setTimeout(() => {
+            clueTimer.current = null;
+            say([clue], true);
+          }, wait);
+        } else {
+          say([clue], true);
+        }
       } else if (event.type === "buzz") {
         stop();
       } else if (event.type === "result" && interlude) {

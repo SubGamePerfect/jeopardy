@@ -5,6 +5,8 @@ const ENDPOINT = 'https://api.elevenlabs.io/v1/text-to-speech';
 export interface VoiceSettings {
   stability: number;
   similarity_boost: number;
+  /** 0.7–1.2; Flash models honour it, v4 currently ignores it. */
+  speed?: number;
 }
 
 export interface SpeechRequest {

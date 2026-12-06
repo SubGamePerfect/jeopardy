@@ -46,10 +46,10 @@ function Scoreboard({ game }: { game: QuickState }) {
 }
 
 export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
-  const { lobby, game, deadline, interlude, notice, error, connected, send } = useQuickGame(credentials);
+  const { lobby, game, deadline, interlude, notice, error, connected, send, callout, buzzOpensAt } = useQuickGame(credentials);
   const navigate = useNavigate();
   const { secondsLeft, totalSeconds } = useCountdown(deadline);
-  const voice = useHostVoice(credentials, game, interlude);
+  const voice = useHostVoice(credentials, game, interlude, buzzOpensAt);
   const [starting, setStarting] = useState(false);
   const roomCode = credentials.roomCode;
   const connectedPlayers = lobby?.players.filter((player) => player.connected).length ?? 0;
@@ -208,7 +208,16 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
         </>
       )}
 
-      {game && game.active && (
+      {game && game.active && callout && (
+        <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center gap-8 px-6 animate-[slide-up_0.3s_ease-out]">
+          <div className="px-10 py-4 bg-[#301a4d]/60 backdrop-blur-md rounded-xl -rotate-1 border-b-4 border-tertiary">
+            <h2 className="font-display font-black text-on-surface text-5xl md:text-6xl tracking-tight uppercase text-center">{activeCategory?.name}</h2>
+          </div>
+          <div className="font-display font-black text-gold text-8xl md:text-9xl drop-shadow-[0_4px_30px_rgba(234,179,8,0.35)]">${game.active.value}</div>
+        </div>
+      )}
+
+      {game && game.active && !callout && (
         <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center px-6 pt-4 pb-4 gap-4 overflow-hidden animate-[slide-up_0.3s_ease-out]">
           <div className="shrink-0 text-center">
             <span className="font-display font-extrabold text-tertiary tracking-[0.2em] text-xs uppercase mb-2 block">CATEGORY</span>

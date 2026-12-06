@@ -4,7 +4,8 @@ import {
 } from './quick-game';
 import { QuestionValue } from '../question-bank/selection';
 import { createPublicGameEvent, GameEvent, GameEventPayload } from './events';
-import { clueReading, estimatedSpeechMs } from '../host/speech-text';
+import { clueBody, clueCallout, estimatedSpeechMs } from '../host/speech-text';
+import { CALLOUT_VOICE } from '../host/hosts';
 
 export interface QuickSession {
   game: QuickGame;
@@ -20,6 +21,8 @@ export interface QuickSession {
   interlude?: QuickInterlude;
   /** A voiced host is on: timers leave room for the intro, clue readings and reactions. */
   hostPacing?: boolean;
+  /** With a voiced host, buzzing on the active clue opens once the host finishes calling out its category and value. */
+  buzzOpensAt?: number;
 }
 
 export interface QuickInterlude {
@@ -45,6 +48,8 @@ export const HOST_PACING = {
   interludeExtraMs: 1000,
   /** Longest clue reading the buzz timer waits for. */
   maxReadMs: 14000,
+  /** Breath between the category callout and the clue, so the clue never starts on top of it. */
+  calloutGapMs: 300,
 } as const;
 
 export type QuickAction =
@@ -113,12 +118,18 @@ export function withHostPacing(session: QuickSession, now: number, timing: Timin
   return { ...session, hostPacing: true, deadline: deadline(session.game, now + HOST_PACING.introMs, timing) };
 }
 
-/** How long the host takes to read the active clue aloud; buzz timers start after it. */
-export function clueReadMs(game: QuickGame): number {
+/**
+ * How long the host takes to call out the active clue's category and value (buzzing opens after it),
+ * then to read the clue itself (the buzz timer starts after that).
+ */
+export function hostClueTiming(game: QuickGame): { calloutMs: number; readMs: number } {
   const category = game.board.find(item => item.slug === game.active?.categorySlug);
   const question = category?.questions.find(item => item.value === game.active?.value);
-  if (!category || !question) return 0;
-  return Math.min(estimatedSpeechMs(clueReading(category.name, question.value, question.clue)), HOST_PACING.maxReadMs);
+  if (!category || !question) return { calloutMs: 0, readMs: 0 };
+  return {
+    calloutMs: estimatedSpeechMs(clueCallout(category.name, question.value), CALLOUT_VOICE.msPerCharacter) + HOST_PACING.calloutGapMs,
+    readMs: Math.min(estimatedSpeechMs(clueBody(question.clue)), HOST_PACING.maxReadMs),
+  };
 }
 
 function validateTiming(now: number, timing: Timing): void {
@@ -157,6 +168,9 @@ export function transitionQuickSession(
   if ((action.type === 'select' || action.type === 'buzz' || action.type === 'answer') &&
       session.interlude && now < session.interlude.until) {
     throw new Error('Wait for the next clue');
+  }
+  if (action.type === 'buzz' && session.buzzOpensAt !== undefined && now < session.buzzOpensAt) {
+    throw new Error('Wait for the clue');
   }
 
   switch (action.type) {
@@ -228,15 +242,18 @@ export function transitionQuickSession(
   const interlude = presence ? session.interlude
     : resultInterlude(before, game, action, answeredCorrectly, now, session.hostPacing ? HOST_PACING.interludeExtraMs : 0);
   // Timers for whatever follows a result moment start once it ends, or once the host has read a new clue.
-  const start = interlude ? Math.max(now, interlude.until)
-    : session.hostPacing && !before.active && game.active ? now + clueReadMs(game) : now;
+  const reading = session.hostPacing && !before.active && game.active ? hostClueTiming(game) : null;
+  const buzzOpensAt = reading ? now + reading.calloutMs : game.active ? session.buzzOpensAt : undefined;
+  const start = interlude ? Math.max(now, interlude.until) : reading ? now + reading.calloutMs + reading.readMs : now;
   const rest = { ...session };
   delete rest.interlude;
+  delete rest.buzzOpensAt;
   return {
     session: {
       ...rest, game, revision: session.revision + 1, eventSequence: sequence, eventStreamId: session.eventStreamId,
       deadline: phaseChanged ? deadline(game, start, timing) : session.deadline,
       ...(interlude ? { interlude } : {}),
+      ...(buzzOpensAt !== undefined ? { buzzOpensAt } : {}),
     },
     events: published,
   };

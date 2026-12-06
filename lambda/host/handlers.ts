@@ -51,8 +51,8 @@ const respond = (statusCode: number, body: object): APIGatewayProxyResultV2 => (
 
 /** The public part of a cue sheet: URLs and timings only, never answer text. */
 function publicSheet(item: Record<string, unknown>): Omit<CueSheet, 'characters'> {
-  const { host, streamId, status, library, intro, names, clues, puns, reveals } = item as unknown as CueSheet;
-  return { host, streamId, status, library, ...(intro ? { intro } : {}), names, clues, puns, reveals };
+  const { host, streamId, status, library, intro, names, callouts, clues, puns, reveals } = item as unknown as CueSheet;
+  return { host, streamId, status, library, ...(intro ? { intro } : {}), names, callouts: callouts ?? {}, clues, puns, reveals };
 }
 
 export const httpHandler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> => {

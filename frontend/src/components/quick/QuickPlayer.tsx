@@ -60,7 +60,7 @@ function AnswerForm({ disabled, onSubmit }: { disabled: boolean; onSubmit: (answ
 }
 
 export function QuickPlayer({ credentials }: { credentials: QuickCredentials }) {
-  const { lobby, game, playerId, deadline, interlude, notice, error, connected, send } = useQuickGame(credentials);
+  const { lobby, game, playerId, deadline, interlude, notice, error, connected, send, callout } = useQuickGame(credentials);
   const { secondsLeft } = useCountdown(deadline);
   const navigate = useNavigate();
   const me = game?.players.find((player) => player.id === playerId);
@@ -167,11 +167,23 @@ export function QuickPlayer({ credentials }: { credentials: QuickCredentials }) 
           <div className="relative w-full">
             <div className="absolute -top-3 -right-3 bg-gold text-navy font-display font-black text-sm px-3 py-1 rounded-full rotate-6 z-10">${game.active.value}</div>
             <div className="rounded-2xl border border-white/5 bg-[#291543]/60 px-6 py-8 text-center backdrop-blur">
-              <p className="font-display font-bold text-xl text-on-surface leading-relaxed">{game.active.clue}</p>
+              {callout ? (
+                <p className="font-display font-black text-2xl text-on-surface uppercase tracking-tight">
+                  {game.board.find((category) => category.slug === game.active?.categorySlug)?.name}
+                </p>
+              ) : (
+                <p className="font-display font-bold text-xl text-on-surface leading-relaxed">{game.active.clue}</p>
+              )}
             </div>
           </div>
-          <Countdown secondsLeft={secondsLeft} />
-          {game.phase === "answering" ? (
+          {!callout && <Countdown secondsLeft={secondsLeft} />}
+          {callout ? (
+            <div className="relative w-64 h-64 flex items-center justify-center select-none opacity-50">
+              <div className="absolute inset-3 rounded-full bg-[#291543] border-4 border-white/10 flex items-center justify-center">
+                <span className="text-on-surface-variant font-display font-black text-2xl uppercase tracking-widest animate-pulse">Get ready…</span>
+              </div>
+            </div>
+          ) : game.phase === "answering" ? (
             game.buzzedPlayerId === playerId ? (
               <AnswerForm disabled={!connected} onSubmit={(answer) => send({ action: "QUICK_ANSWER", answer })} />
             ) : (

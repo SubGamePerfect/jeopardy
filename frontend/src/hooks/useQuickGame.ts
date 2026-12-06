@@ -38,10 +38,12 @@ export interface QuickInterlude {
 
 /** Longest a result moment is shown, which bounds the effect of a skewed device clock. */
 const MAX_INTERLUDE_MS = 6000;
+/** Longest a category callout can hold the buzzer closed. */
+const MAX_CALLOUT_MS = 8000;
 
 type Lobby = { revision: number; players: { id: string; name: string; connected: boolean }[] };
 type Sync = { state: QuickState; revision: number; playerId: string | null; deadline: number | null;
-  interlude?: QuickInterlude | null; events: QuickEvent[]; nextSequence: number; latestSequence: number };
+  interlude?: QuickInterlude | null; buzzOpensInMs?: number; events: QuickEvent[]; nextSequence: number; latestSequence: number };
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -93,6 +95,7 @@ function validSync(value: unknown): value is Sync {
   return object(value) && validState(value.state) && validRevision(value.revision) &&
     (value.playerId === null || typeof value.playerId === "string") && validDeadline(value.deadline) &&
     validInterlude(value.interlude) &&
+    (value.buzzOpensInMs === undefined || (typeof value.buzzOpensInMs === "number" && Number.isFinite(value.buzzOpensInMs))) &&
     validRevision(value.nextSequence) && validRevision(value.latestSequence) && Array.isArray(value.events) &&
     value.events.every((event: unknown) => object(event) && validRevision(event.sequence) && event.sequence > 0 &&
       typeof event.type === "string" && (event.playerName === undefined || typeof event.playerName === "string") &&
@@ -110,6 +113,9 @@ export function useQuickGame(credentials: QuickCredentials | null) {
   const [notice, setNotice] = useState<string | null>(null);
   const [interlude, setInterlude] = useState<QuickInterlude | null>(null);
   const [moment, setMoment] = useState<QuickInterlude | null>(null);
+  /** Local time buzzing opens on the active clue (a voiced host calls out its category first), or null once open. */
+  const [buzzOpensAt, setBuzzOpensAt] = useState<{ clue: string; at: number } | null>(null);
+  const [callout, setCallout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const socket = useRef<WebSocket | null>(null);
@@ -142,6 +148,7 @@ export function useQuickGame(credentials: QuickCredentials | null) {
     setPlayerId(null);
     setDeadline(null);
     setInterlude(null);
+    setBuzzOpensAt(null);
     setConnected(false);
     setNotice(null);
     setError(null);
@@ -204,6 +211,11 @@ export function useQuickGame(credentials: QuickCredentials | null) {
             setPlayerId(payload.playerId);
             setDeadline(payload.deadline);
             setInterlude(current => current?.until === payload.interlude?.until ? current : payload.interlude ?? null);
+            const clue = payload.state.active ? `${payload.state.active.categorySlug}:${payload.state.active.value}` : null;
+            const opensIn = Math.min(Math.max(payload.buzzOpensInMs ?? 0, 0), MAX_CALLOUT_MS);
+            // The first sync for a clue sets when it opens; later polls would only add their own latency.
+            setBuzzOpensAt(current => !clue ? null : current?.clue === clue ? current
+              : opensIn > 0 ? { clue, at: Date.now() + opensIn } : null);
           }
           setNotice(nextReplay.cursor === nextReplay.latestSequence ? nextReplay.notice : null);
         } else if (response.action === "QUICK_STARTED") {
@@ -266,5 +278,16 @@ export function useQuickGame(credentials: QuickCredentials | null) {
     return () => clearTimeout(timer);
   }, [interlude]);
 
-  return { lobby, game, playerId, deadline, interlude: moment, notice, error, connected, send };
+  useEffect(() => {
+    const remaining = buzzOpensAt ? buzzOpensAt.at - Date.now() : 0;
+    if (remaining <= 0) { setCallout(false); return; }
+    setCallout(true);
+    const timer = setTimeout(() => setCallout(false), remaining);
+    return () => clearTimeout(timer);
+  }, [buzzOpensAt]);
+
+  return {
+    lobby, game, playerId, deadline, interlude: moment, notice, error, connected, send,
+    callout, buzzOpensAt: buzzOpensAt?.at ?? null,
+  };
 }
