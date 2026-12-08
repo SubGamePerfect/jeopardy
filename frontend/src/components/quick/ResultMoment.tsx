@@ -19,16 +19,15 @@ function headline(moment: QuickInterlude, mine: boolean): string {
   return moment.outcome === "correct" ? `${name} got it!` : `${name} missed it`;
 }
 
-function nextLine(moment: QuickInterlude, chooser: string | null, mine: boolean): string {
+function nextLine(moment: QuickInterlude, mine: boolean): string {
   if (moment.next === "steal") return mine ? "Others can steal it now…" : "Steal opportunity coming up…";
   if (moment.next === "end") return "Final scores coming up…";
-  return chooser ? `${chooser} picks next` : "Back to the board";
+  return "Back to the board";
 }
 
 /** Full-screen beat between a clue's result and whatever comes next. */
-export function ResultMoment({ moment, chooser, myId, variant }: {
+export function ResultMoment({ moment, myId, variant }: {
   moment: QuickInterlude;
-  chooser: string | null;
   myId?: string | null;
   variant: "tv" | "phone";
 }) {
@@ -89,7 +88,7 @@ export function ResultMoment({ moment, chooser, myId, variant }: {
           </div>
         )}
         <p className={cn("font-display font-bold uppercase tracking-widest text-on-surface-variant", tv ? "text-lg mt-4" : "text-sm mt-2")}>
-          {nextLine(moment, chooser, mine)}
+          {nextLine(moment, mine)}
         </p>
         <div className={cn("h-1 rounded-full bg-white/10 overflow-hidden", tv ? "w-96" : "w-48")}>
           <div

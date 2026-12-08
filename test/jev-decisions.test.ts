@@ -103,6 +103,23 @@ describe('Jev board audit', () => {
     const asked = jev.calls.flatMap(call => Object.keys(call)).filter(id => id.startsWith('h'));
     expect(asked.sort()).toEqual(['h0_2', 'h1_2', 'h2_0', 'h2_1']);
   });
+
+  it('gives pair checks both category meanings and discounts expected shared terms', async () => {
+    const jev = fakeJev(() => 0.05);
+    await modelAudit(textModel('[]', jev), [
+      { key: 'city', group: 'Kansas City', value: 200, clue: 'A clue about Kansas.', answer: 'Kansas City' },
+      { key: 'team', group: 'Kansas Jayhawks', value: 200, clue: 'A clue about the Jayhawks.', answer: 'Kansas Jayhawks' },
+    ], new Map([
+      ['Kansas City', 'The city of Kansas City, Missouri.'],
+      ['Kansas Jayhawks', 'The University of Kansas athletic teams.'],
+    ]));
+    const question = jev.calls.flatMap(call => Object.entries(call)).find(([id]) => id === 'h0_1')?.[1];
+    expect(question?.instructions).toMatchObject({
+      clue_category: { name: 'Kansas City', meaning: 'The city of Kansas City, Missouri.' },
+      answer_category: { name: 'Kansas Jayhawks', meaning: 'The University of Kansas athletic teams.' },
+    });
+    expect(question?.criteria?.false).toContain('shared category term');
+  });
 });
 
 describe('JevClient', () => {

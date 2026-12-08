@@ -156,7 +156,7 @@ export function QuickPlayer({ credentials }: { credentials: QuickCredentials }) 
               <span className="text-4xl">👀</span>
             </div>
             <p className="font-display font-bold uppercase tracking-widest text-on-surface-variant text-sm">
-              {nameOf(game, game.chooserId) ?? "A player"} is picking a question…
+              {game.chooserId === playerId ? "Choose a question" : "Waiting for the next clue"}
             </p>
           </div>
         )
@@ -221,7 +221,7 @@ export function QuickPlayer({ credentials }: { credentials: QuickCredentials }) 
       )}
 
       {game && interlude && (
-        <ResultMoment moment={interlude} chooser={nameOf(game, game.chooserId) ?? null} myId={playerId} variant="phone" />
+        <ResultMoment moment={interlude} myId={playerId} variant="phone" />
       )}
 
       {game?.phase === "ended" && !interlude && (

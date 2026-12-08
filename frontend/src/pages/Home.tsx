@@ -69,7 +69,7 @@ export default function Home() {
               variant="gold"
               size="lg"
               disabled={roomCode.trim().length < 4}
-              className="w-full font-display font-black uppercase tracking-wider rounded-full"
+              className="w-full h-14 font-display font-black uppercase tracking-wider rounded-full"
             >
               Join Game <ChevronRight className="w-4 h-4" />
             </Button>
@@ -93,7 +93,7 @@ export default function Home() {
           </div>
           <div className="flex flex-col gap-3">
             {QUICK_GAME_ENABLED && <Link to="/quick" className="w-full">
-              <Button variant="gold" size="lg" className="w-full font-display font-black uppercase tracking-wider rounded-full">
+              <Button variant="gold" size="lg" className="w-full h-14 font-display font-black uppercase tracking-wider rounded-full">
                 Start Quick Game <ChevronRight className="w-4 h-4" />
               </Button>
             </Link>}
@@ -102,7 +102,7 @@ export default function Home() {
                 <Button
                   variant="gold"
                   size="lg"
-                  className="w-full font-display font-black uppercase tracking-wider rounded-full"
+                  className="w-full h-14 font-display font-black uppercase tracking-wider rounded-full"
                 >
                   My Game Sets <ChevronRight className="w-4 h-4" />
                 </Button>
@@ -112,7 +112,7 @@ export default function Home() {
                 <Button
                   variant="outline"
                   size="lg"
-                  className="w-full font-display font-black uppercase tracking-wider rounded-full"
+                  className="w-full h-14 font-display font-black uppercase tracking-wider rounded-full"
                 >
                   Sign In to Host <ChevronRight className="w-4 h-4" />
                 </Button>

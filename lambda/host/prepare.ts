@@ -54,15 +54,6 @@ export async function addUsage(deps: HostDeps, characters: number): Promise<void
 export function hostTasks(game: QuickGame, intro: string, puns: Record<string, string>, speakable: ReadonlySet<string>): Task[] {
   const tasks: Task[] = [{ text: intro, label: 'intro', apply: (sheet, cue) => { sheet.intro = cue; } }];
   const players = game.players.filter(player => speakable.has(player.name));
-  for (const player of players) {
-    NAME_TEMPLATES.pick.forEach((template, index) => tasks.push({
-      text: nameLine(template, player.name), label: `pick:${index}`,
-      apply: (sheet, cue) => {
-        const entry = sheet.names[player.name] ??= {};
-        (entry.pick ??= []).push(cue);
-      },
-    }));
-  }
   const questions = game.board
     .flatMap(category => category.questions.map(question => ({ category, question })))
     .sort((a, b) => a.question.value - b.question.value);

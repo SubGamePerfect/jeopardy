@@ -45,15 +45,34 @@ function candidates(answer: string): string[] {
   return withoutParenthetical && withoutParenthetical !== answer ? [answer, withoutParenthetical] : [answer];
 }
 
-export function matchesAnswer(submitted: string, answer: string, aliases: readonly string[] = []): boolean {
+export function matchesAnswer(
+  submitted: string, answer: string, aliases: readonly string[] = [], categoryAnswers: readonly string[] = [],
+): boolean {
   const key = answerKey(submitted);
   if (!key) return false;
-  return [answer, ...aliases].flatMap(candidates).some(candidate => {
+  const acceptedAnswers = [answer, ...aliases].flatMap(candidates);
+  if (acceptedAnswers.some(candidate => {
     const accepted = answerKey(candidate);
     if (!accepted) return false;
     if (accepted === key) return true;
     if (/\p{N}/u.test(accepted) || /\p{N}/u.test(key)) return false;
     const allowed = accepted.length >= 10 ? 2 : accepted.length >= 5 ? 1 : 0;
     return allowed > 0 && editDistanceWithin(key, accepted, allowed);
-  });
+  })) return true;
+
+  const submittedNamePart = normalizeAnswer(submitted).normalize('NFKD').replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('en-US').match(/^\p{L}+$/u)?.[0];
+  if (!submittedNamePart || submittedNamePart.length < 3 || !categoryAnswers.length) return false;
+  const nameParts = (value: string) => {
+    const normalized = value.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en-US');
+    if (/\p{N}/u.test(normalized)) return [];
+    const words = normalized.match(/\p{L}+/gu) ?? [];
+    return words.length >= 2
+      ? words.filter(word => word.length >= 3 && !['the', 'and', 'of', 'de', 'van', 'von'].includes(word))
+      : [];
+  };
+  const answerParts = new Set(acceptedAnswers.flatMap(nameParts));
+  if (!answerParts.has(submittedNamePart)) return false;
+  const occurrences = categoryAnswers.filter(candidate => nameParts(candidate).includes(submittedNamePart)).length;
+  return occurrences === 1;
 }
