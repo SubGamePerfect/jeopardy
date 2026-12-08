@@ -110,7 +110,11 @@ async function applyQuickPlayerActionOnce(
   let playerAction: QuickAction = { ...action, playerId: player.playerId };
   if (action.type === 'answer' && session.game.phase === 'answering' && session.game.buzzedPlayerId === player.playerId) {
     const question = activeQuestion(session.game);
-    if (!verdicts.has(question.id)) verdicts.set(question.id, await judgeAnswer(question, action.answer, answerModel));
+    const category = session.game.board.find(item => item.slug === session.game.active?.categorySlug);
+    if (!verdicts.has(question.id)) verdicts.set(question.id, await judgeAnswer({
+      ...question,
+      categoryAnswers: category?.questions.map(item => item.answer) ?? [],
+    }, action.answer, answerModel));
     playerAction = { ...playerAction, type: 'answer', answer: action.answer, verdict: verdicts.get(question.id) };
   }
   const result = transitionQuickSession(roomCode, session, playerAction, now, timing, random);

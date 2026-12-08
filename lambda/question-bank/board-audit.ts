@@ -137,7 +137,14 @@ export function deterministicAudit(
   const groupWords = new Map<string, Set<string>>();
   for (const item of items) {
     if (!groupWords.has(item.group)) {
-      groupWords.set(item.group, new Set(normalize(item.group).split(' ').flatMap(word => [word, word.replace(/s$/, '')])));
+      const words = normalize(item.group).split(' ');
+      const variants = words.flatMap(word => [
+        word,
+        ...(word.endsWith('ies') && word.length > 4 ? [word.slice(0, -3) + 'y'] : []),
+        ...(word.endsWith('es') && word.length > 4 ? [word.slice(0, -2)] : []),
+        ...(word.endsWith('s') && word.length > 3 ? [word.slice(0, -1)] : []),
+      ]);
+      groupWords.set(item.group, new Set(variants));
     }
   }
   // An answer that is the category itself ("Olympic Games" under Olympic Games) is given away by the board

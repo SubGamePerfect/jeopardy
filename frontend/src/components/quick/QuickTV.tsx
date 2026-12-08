@@ -180,7 +180,7 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
           <Scoreboard game={game} />
           <div className="relative z-10 shrink-0 flex flex-col items-center gap-1 pb-2">
             <p className="font-display font-bold uppercase tracking-widest text-secondary text-sm">
-              {playerName(game, game.chooserId) ? `${playerName(game, game.chooserId)} picks the next clue` : "Waiting for a player"}
+              {game.chooserId ? "Choose the next clue" : "Waiting for a player"}
               {secondsLeft !== null && ` · ${secondsLeft}s`}
             </p>
           </div>
@@ -261,10 +261,10 @@ export function QuickTV({ credentials }: { credentials: QuickCredentials }) {
       )}
 
       {game && interlude && (
-        <ResultMoment moment={interlude} chooser={playerName(game, game.chooserId)} variant="tv" />
+        <ResultMoment moment={interlude} variant="tv" />
       )}
 
-      {game && game.phase === "ended" && !interlude && (
+      {game && game.phase === "ended" && !interlude && !voice.finalAudioPending && (
         <WinnerRevealTV
           finalScores={Object.fromEntries(game.players.map((player) => [player.id, player.score]))}
           players={game.players.map((player) => ({ connId: player.id, playerName: player.name }))}

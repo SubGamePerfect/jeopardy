@@ -41,7 +41,6 @@ export type HostEvent =
   | { type: "clue"; key: string }
   | { type: "buzz" }
   | { type: "result" }
-  | { type: "pick" }
   | { type: "end" };
 
 export function clueKey(categorySlug: string, value: number): string {
@@ -79,10 +78,6 @@ export function hostEvents(prev: HostSnapshot | null, next: HostSnapshot): HostE
   if (next.interludeUntil !== null && next.interludeUntil !== prev.interludeUntil) events.push({ type: "result" });
   if (next.activeKey && next.activeKey !== prev.activeKey) events.push({ type: "clue", key: next.activeKey });
   if (next.phase === "answering" && prev.phase !== "answering") events.push({ type: "buzz" });
-  const idle = (snapshot: HostSnapshot) => snapshot.interludeUntil === null && !snapshot.activeKey;
-  if (next.phase === "choosing" && idle(next) && next.used > 0 && !(prev.phase === "choosing" && idle(prev))) {
-    events.push({ type: "pick" });
-  }
   if (next.phase === "ended" && next.interludeUntil === null && !(prev.phase === "ended" && prev.interludeUntil === null)) {
     events.push({ type: "end" });
   }

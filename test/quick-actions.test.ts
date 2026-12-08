@@ -74,7 +74,10 @@ describe('authenticated quick-game actions', () => {
     const model = jest.fn().mockResolvedValue(true);
     const result = await applyQuickPlayerAction(db, 'games', 'bank', 'ABCD', 'conn',
       { type: 'answer', answer: 'S0-100' }, timing, () => 1001, () => 0, model);
-    expect(model).toHaveBeenCalledWith(expect.objectContaining({ answer: 'Secret 0 100' }), 'S0-100');
+    expect(model).toHaveBeenCalledWith(expect.objectContaining({
+      answer: 'Secret 0 100',
+      categoryAnswers: QUESTION_VALUES.map(value => `Secret 0 ${value}`),
+    }), 'S0-100');
     expect(result.events.map(event => event.type)).toContain('answer_correct');
     expect(result.state.players[0].score).toBe(100);
   });

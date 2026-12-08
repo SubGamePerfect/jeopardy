@@ -9,6 +9,30 @@ Open Trivia DB questions are licensed CC BY-SA 4.0. The Home page carries the
 required attribution; keep it while any `opentdb` question is in the active bank.
 See [question-bank-sources.md](question-bank-sources.md#open-trivia-db).
 
+## Editing a set
+
+The editor centers on the board, with one summary of how many clues are ready.
+Select a dollar-value tile to write or edit its clue and answer. Changes save
+automatically; **Done** returns to My Sets.
+
+- **Add category** opens a dialog for a topic and optional private hint.
+  Choose **Write my own** to add empty slots, or **Generate clues** to fill
+  the new category. Hints are never shown to players.
+- **Surprise category** generates a category without requiring a topic.
+  An empty set also offers **Generate a full board**.
+- **Fill blanks** under a category opens generation settings for its completely
+  empty slots. Existing or partially written clues are not overwritten.
+- To replace a single clue, open it and choose **Delete clue**, then use
+  **Fill blanks** to generate a new one for that slot.
+- Select a category title to edit its private hint or delete the category.
+  Deletion requires confirmation.
+
+Generation uses a single activity/result message above the board. Results
+describe the clues added and any slots left empty; failures offer a next step.
+Interpretation and error details are collapsed by default, separate from the
+category form. Source links and bank-question reporting remain available under
+**Source & reporting** in the clue editor.
+
 ## How it works
 
 1. **Offline labeling** (`bin/enrich-questions-bedrock.py label`). Amazon Nova 2
@@ -52,8 +76,9 @@ See [question-bank-sources.md](question-bank-sources.md#open-trivia-db).
    - *Grounded fallback* (`GROUNDED_GENERATION=on`): for values still empty,
      Nova writes clues from Wikipedia introductions; each must quote an evidence
      sentence containing the answer and pass a separate verification call.
-     These are saved with `bankOrigin.generated` and shown as AI-written with a
-     source link. They are not added to the bank or usage history.
+     These are saved with `bankOrigin.generated`; their reference link is
+     available under **Source & reporting** in the clue editor. They are not
+     added to the bank or usage history.
 7. **Usage history.** Saving generated content records per-user and global use
    atomically with the category write, so the same player rarely sees a repeat.
 8. **Reports.** `POST /questions/report` records one report per user; the

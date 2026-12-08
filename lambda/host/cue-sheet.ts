@@ -36,11 +36,6 @@ export function clueKey(categorySlug: string, value: number): string {
 }
 
 export const NAME_TEMPLATES = {
-  pick: [
-    '{name}... the board is yours.',
-    'Alright {name}, pick a category.',
-    '[sarcastic] {name}. You\'re up. No pressure.',
-  ],
   winner: ['[excited] And your champion... {name}!'],
 } as const;
 

@@ -108,16 +108,20 @@ const QUESTIONS = {
     type: 'noul',
     instructions: item('Does the answer to this clue depend on opinion or taste?', entry),
   }),
-  hints: (clue: string, otherAnswer: string): JevQuestion => ({
+  hints: (
+    clue: string, otherAnswer: string, clueCategory: CategoryState, answerCategory: CategoryState,
+  ): JevQuestion => ({
     type: 'noul',
     instructions: {
-      question: 'Does this clue reveal or point to `other_answer`?',
+      question: 'Does this clue reveal `other_answer` beyond what the categories already tell a player?',
       clue: clue.slice(0, 300),
       other_answer: otherAnswer.slice(0, 80),
+      clue_category: clueCategory,
+      answer_category: answerCategory,
     },
     criteria: {
-      true: 'The clue names `other_answer`, part of it, or something that leads straight to it, so a player could use it to answer another question.',
-      false: 'The clue is about a different subject and gives no help toward `other_answer`.',
+      true: 'The clue gives a specific fact that identifies `other_answer` or tests the same fact, even without relying on words shared by the category names.',
+      false: 'The apparent link is only a shared category term, a common first name in a category of people with that name, or general context that does not distinguish `other_answer`.',
     },
   }),
   sameAnswer: (): JevQuestion => ({
@@ -133,8 +137,8 @@ const QUESTIONS = {
     type: 'noul',
     instructions: 'Is `player_response` too vague to identify `correct_answer`?',
     criteria: {
-      true: '`player_response` is only a first name, a broad group or a general description.',
-      false: '`player_response` is a surname, full name, well-known nickname, initials or title that a player would use for `correct_answer`.',
+      true: '`player_response` could refer to more than one person or thing in `category_answers`, such as a first name shared by several category members.',
+      false: '`player_response` uniquely identifies `correct_answer` in this category, including a member’s first or last name when no other category answer shares it.',
     },
   }),
   unsayableName: (name: string): JevQuestion => ({
@@ -263,7 +267,11 @@ export async function decideAudit(
   items.forEach((a, i) => items.forEach((b, j) => {
     if (i === j || a.skipPairs?.has(j)) return;
     pairs.push([i, j]);
-    questions[`h${i}_${j}`] = QUESTIONS.hints(a.clue, b.answer);
+    questions[`h${i}_${j}`] = QUESTIONS.hints(
+      a.clue, b.answer,
+      { name: a.group.slice(0, 120), meaning: (meanings.get(a.group) ?? a.group).slice(0, 300) },
+      { name: b.group.slice(0, 120), meaning: (meanings.get(b.group) ?? b.group).slice(0, 300) },
+    );
   }));
   const ids = Object.keys(questions);
   const chunks: Record<string, JevQuestion>[] = [];
@@ -290,13 +298,14 @@ export async function decideAudit(
 /** Answer judge: true accepts, false rejects, undefined is unsettled (rejected but never cached). */
 export async function decideAnswer(
   jev: DecisionModel,
-  question: { clue: string; answer: string; aliases: readonly string[] },
+  question: { clue: string; answer: string; aliases: readonly string[]; categoryAnswers?: readonly string[] },
   submitted: string,
   timeoutMs?: number,
 ): Promise<boolean | undefined> {
   const state = {
     clue: question.clue.slice(0, 400),
     correct_answer: question.answer,
+    ...(question.categoryAnswers?.length ? { category_answers: question.categoryAnswers.slice(0, 12) } : {}),
     ...(question.aliases.length ? { also_accepted: question.aliases.slice(0, 10) } : {}),
     player_response: submitted,
   };

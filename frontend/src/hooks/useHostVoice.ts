@@ -5,12 +5,6 @@ import type { Cue, HostSheet, HostSnapshot } from "@/lib/hostCues";
 import type { QuickCredentials, QuickInterlude, QuickState } from "./useQuickGame";
 
 const MUTE_KEY = "quick-host-muted-v1";
-/** How long after the game starts the scripted intro may still begin; later than this it would talk over play. */
-const INTRO_WINDOW_MS = 9000;
-/** Chance of a pick prompt when the same player keeps control. */
-const REPEAT_PICK_RATE = 0.4;
-/** Chance a pick prompt uses the player's name when one is rendered. */
-const NAME_PICK_RATE = 0.7;
 
 function silentWav(): string {
   const samples = 800;
@@ -49,6 +43,8 @@ export function useHostVoice(
   const [sheet, setSheet] = useState<HostSheet | null>(null);
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
   const [blocked, setBlocked] = useState(false);
+  const [openingPending, setOpeningPending] = useState(false);
+  const [finalAudioPending, setFinalAudioPending] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
   const queue = useRef<Line[]>([]);
   const playing = useRef<Line | null>(null);
@@ -62,8 +58,8 @@ export function useHostVoice(
   const mutedRef = useRef(muted);
   const lastKey = useRef<string | null>(null);
   const stealSeen = useRef(false);
-  const introDeadline = useRef<number | null>(null);
-  const lastChooser = useRef<string | null>(null);
+  const awaitingFinalAudio = useRef(false);
+  const pendingFinal = useRef<(Cue | undefined)[] | null>(null);
   const clueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const opensAtRef = useRef(buzzOpensAt);
   opensAtRef.current = buzzOpensAt;
@@ -88,9 +84,8 @@ export function useHostVoice(
     player.play().then(() => setBlocked(false)).catch(error => {
       if ((error as DOMException)?.name === "NotAllowedError") {
         setBlocked(true);
-        queue.current = [];
         playing.current = null;
-        next.onEnd?.();
+        queue.current.unshift(next);
       } else if ((error as DOMException)?.name !== "AbortError") {
         player.dispatchEvent(new Event("ended"));
       }
@@ -136,6 +131,9 @@ export function useHostVoice(
       if (next) {
         finishCallout.current?.();
         stop();
+        awaitingFinalAudio.current = false;
+        pendingFinal.current = null;
+        setFinalAudioPending(false);
       }
       return next;
     });
@@ -149,7 +147,7 @@ export function useHostVoice(
       const done = playing.current;
       playing.current = null;
       done?.onEnd?.();
-      playNext();
+      if (!playing.current) playNext();
     };
     return () => {
       player.onended = null;
@@ -172,15 +170,13 @@ export function useHostVoice(
     return () => { stopped = true; clearInterval(timer); };
   }, [credentials, enabled, started, ready]);
 
-  // The scripted intro plays once it's rendered, if that's soon enough after the start.
+  // Wait for the sheet to finish rendering, but only play the opening before the first clue.
   useEffect(() => {
-    if (introDeadline.current === null || !sheet?.intro) return;
-    const inTime = Date.now() <= introDeadline.current;
-    introDeadline.current = null;
-    if (!inTime || !game) return;
-    const chooser = game.players.find(player => player.id === game.chooserId)?.name;
-    say([sheet.intro, chooser ? pickCue(sheet.names[chooser]?.pick, heard.current) : undefined]);
-  }, [sheet, game, say]);
+    if (!openingPending || !sheet || sheet.status !== "ready" || !game || game.phase !== "choosing" ||
+        game.active || game.board.some(category => category.questions.some(question => question.used)) || muted || blocked) return;
+    setOpeningPending(false);
+    say([pickCue(sheet.library.welcome, heard.current), sheet.intro]);
+  }, [blocked, game, muted, openingPending, say, sheet]);
 
   useEffect(() => {
     if (!enabled || !game) return;
@@ -191,16 +187,13 @@ export function useHostVoice(
     const current = sheetRef.current;
     const library = current?.library ?? {};
     const maxValue = Math.max(0, ...game.board.flatMap(category => category.questions.map(question => question.value)));
-    const name = (id: string | null) => game.players.find(player => player.id === id)?.name;
     for (const event of events) {
       if (event.type === "start") {
-        introDeadline.current = Date.now() + INTRO_WINDOW_MS;
-        lastChooser.current = game.chooserId;
-        say([pickCue(library.welcome, heard.current)]);
+        setOpeningPending(true);
       } else if (event.type === "clue") {
         lastKey.current = event.key;
         stealSeen.current = false;
-        introDeadline.current = null;
+        setOpeningPending(false);
         const key = event.key;
         const clue = current?.clues[key];
         const callout = current?.callouts?.[key];
@@ -235,32 +228,62 @@ export function useHostVoice(
         const key = lastKey.current;
         const stolen = stealSeen.current && interlude.outcome === "correct";
         const pun = interlude.outcome === "correct" && key ? current?.puns[key] : undefined;
-        say([pun ?? pickCue(library[resultMoment(interlude, maxValue, stolen)], heard.current)], true);
-        if (interlude.outcome !== "correct" && interlude.next !== "steal" && key) {
+        const reaction = pun ?? pickCue(library[resultMoment(interlude, maxValue, stolen)], heard.current);
+        const finalResult = interlude.next === "end";
+        const reveal = interlude.outcome !== "correct" && interlude.next !== "steal" && key
+          ? current?.reveals[key] : undefined;
+        const fetchReveal = () => {
+          if (reveal) return Promise.resolve(reveal);
+          if (interlude.outcome === "correct" || interlude.next === "steal" || !key) return Promise.resolve(undefined);
           const [slug, value] = [key.slice(0, key.lastIndexOf(":")), Number(key.slice(key.lastIndexOf(":") + 1))];
-          const known = current?.reveals[key];
-          (known ? Promise.resolve(known) : fetchHostReveal(credentials, slug, value))
-            .then(cue => { if (cue && typeof cue === "object" && "url" in cue) say([cue as Cue]); })
-            .catch(() => undefined);
+          return fetchHostReveal(credentials, slug, value);
+        };
+        const finishFinalAudio = () => {
+          awaitingFinalAudio.current = false;
+          if (pendingFinal.current) {
+            const lines = pendingFinal.current;
+            pendingFinal.current = null;
+            if (!lines.some(Boolean) || mutedRef.current) setFinalAudioPending(false);
+            else say(lines, false, 1, () => setFinalAudioPending(false));
+          } else setFinalAudioPending(false);
+        };
+        if (finalResult) {
+          awaitingFinalAudio.current = true;
+          setFinalAudioPending(true);
+          const playReveal = () => {
+            void fetchReveal().then(cue => {
+              const valid = cue && typeof cue === "object" && "url" in cue ? cue as Cue : undefined;
+              if (!valid || mutedRef.current) finishFinalAudio();
+              else say([valid], false, 1, finishFinalAudio);
+            }).catch(() => finishFinalAudio());
+          };
+          if (!reaction || mutedRef.current) playReveal();
+          else say([reaction], true, 1, playReveal);
+        } else {
+          say([reaction], true);
+          if (interlude.outcome !== "correct" && interlude.next !== "steal" && key) {
+            void fetchReveal()
+              .then(cue => { if (cue && typeof cue === "object" && "url" in cue) say([cue as Cue]); })
+              .catch(() => undefined);
+          }
         }
-      } else if (event.type === "pick") {
-        const changed = game.chooserId !== lastChooser.current;
-        lastChooser.current = game.chooserId;
-        if (!changed && Math.random() > REPEAT_PICK_RATE) continue;
-        const chooser = name(game.chooserId);
-        const named = chooser ? current?.names[chooser]?.pick : undefined;
-        const line = named?.length && Math.random() < NAME_PICK_RATE ? pickCue(named, heard.current) : pickCue(library.pick_generic, heard.current);
-        say([line]);
       } else if (event.type === "end") {
         const scores = game.players.map(player => player.score);
         const moment = finalMoment(scores, maxValue);
         const top = Math.max(...scores);
         const leaders = game.players.filter(player => player.score === top);
         const winner = leaders.length === 1 ? current?.names[leaders[0].name]?.winner : undefined;
-        say([moment ? pickCue(library[moment], heard.current) : undefined, winner], true);
+        const lines = [moment ? pickCue(library[moment], heard.current) : undefined, winner];
+        if (awaitingFinalAudio.current) {
+          pendingFinal.current = lines;
+          setFinalAudioPending(true);
+        } else if (lines.some(Boolean) && !mutedRef.current) {
+          setFinalAudioPending(true);
+          say(lines, false, 1, () => setFinalAudioPending(false));
+        }
       }
     }
   }, [credentials, enabled, game, interlude, say, stop]);
 
-  return { enabled, muted, blocked, toggleMute, unlock };
+  return { enabled, muted, blocked, finalAudioPending, toggleMute, unlock };
 }

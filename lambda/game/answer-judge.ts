@@ -7,6 +7,7 @@ export interface JudgeQuestion {
   clue: string;
   answer: string;
   aliases: readonly string[];
+  categoryAnswers?: readonly string[];
 }
 
 /** Returns true/false when the model is confident, or undefined to fall back to strict matching. */
@@ -62,7 +63,7 @@ export function jevAnswerModel(jev: DecisionModel, fallback?: AnswerModel, timeo
 
 /** Lenient deterministic matching first; the model is consulted only for responses it rejects. */
 export async function judgeAnswer(question: JudgeQuestion, submitted: string, model?: AnswerModel): Promise<boolean> {
-  if (matchesAnswer(submitted, question.answer, question.aliases)) return true;
+  if (matchesAnswer(submitted, question.answer, question.aliases, question.categoryAnswers)) return true;
   const trimmed = submitted.trim();
   if (!model || !trimmed || trimmed.length > MAX_AI_ANSWER_LENGTH) return false;
   try {

@@ -31,6 +31,16 @@ describe('answer matching', () => {
     expect(matchesAnswer('1813', '1812')).toBe(false);
     expect(matchesAnswer('Austria', 'Australia')).toBe(false);
   });
+
+  test('accepts a unique name part in a category but rejects a shared one', () => {
+    const members = ['Sophia Laforteza', 'Manon Bannerman', 'Daniela Avanzini', 'Lara Raj'];
+    expect(matchesAnswer('Sophia', members[0], [], members)).toBe(true);
+    expect(matchesAnswer('Laforteza', members[0], [], members)).toBe(true);
+
+    const famousChrises = ['Chris Pine', 'Chris Evans', 'Chris Rock', 'Chris Hemsworth'];
+    expect(matchesAnswer('Chris', famousChrises[0], [], famousChrises)).toBe(false);
+    expect(matchesAnswer('Pine', famousChrises[0], [], famousChrises)).toBe(true);
+  });
 });
 
 describe('AI answer judge fallback', () => {

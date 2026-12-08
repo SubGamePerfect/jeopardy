@@ -142,8 +142,7 @@ describe('host preparation', () => {
   test('renders intro first, names only for speakable players, clues cheapest first', () => {
     const tasks = hostTasks(game(), 'Intro', { 'science-200': 'A pun' }, new Set(['Ada']));
     expect(tasks[0].label).toBe('intro');
-    expect(tasks.filter(task => task.label.startsWith('pick')).every(task => task.text.includes('Ada'))).toBe(true);
-    expect(tasks.some(task => task.text.includes('Grace'))).toBe(false);
+    expect(tasks.some(task => task.label.startsWith('pick'))).toBe(false);
     const clues = tasks.filter(task => task.label === 'clue');
     expect(clues).toHaveLength(10);
     expect(clues[0].text).toBe('A history clue');
@@ -238,7 +237,7 @@ describe('TV host cues', () => {
     expect(hostEvents(clue, { ...clue, phase: 'answering' })).toEqual([{ type: 'buzz' }]);
     const result = { ...base, used: 1, interludeUntil: 5000 };
     expect(hostEvents({ ...clue, phase: 'answering' }, result)).toEqual([{ type: 'result' }]);
-    expect(hostEvents(result, { ...result, interludeUntil: null })).toEqual([{ type: 'pick' }]);
+    expect(hostEvents(result, { ...result, interludeUntil: null })).toEqual([]);
     const ended = { ...result, phase: 'ended' as const };
     expect(hostEvents(ended, { ...ended, interludeUntil: null })).toEqual([{ type: 'end' }]);
   });

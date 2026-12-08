@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { ApiError, apiFetch } from "../api";
 import { Button } from "@/components/ui/button";
 import { DifficultyToggle, type Difficulty } from "@/components/DifficultyToggle";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -19,6 +20,10 @@ import {
   Loader2,
   CheckCircle2,
   Pencil,
+  Sparkles,
+  LayoutGrid,
+  AlertCircle,
+  Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +58,9 @@ const VALUES: Question["value"][] = [100, 200, 300, 400, 500];
 
 const MAX_CATEGORY_NAME = 80;
 const MAX_CATEGORY_HINT = 200;
+const EDITOR_DIALOG_CLASS = "w-[calc(100%_-_2rem)] max-h-[calc(100dvh_-_2rem)] overflow-y-auto overscroll-contain rounded-3xl bg-navy-3";
+const EDITOR_DIFFICULTY_CLASS = "flex-col gap-3 sm:flex-row [&_p]:text-on-surface-variant [&_button[aria-checked=false]]:text-on-surface-variant";
+type GenerationTarget = "board" | "surprise" | { slug: string };
 
 function isGeneratedBoard(value: unknown): value is { categories: Category[]; repeatedParticipantHistory: boolean } {
   if (!value || typeof value !== "object" || !("categories" in value) ||
@@ -86,9 +94,30 @@ function slugify(name: string) {
     .replace(/^-|-$/g, "");
 }
 
+function questionReady(question: Question | undefined): boolean {
+  return !!question?.clue.trim() && !!question.answer.trim();
+}
+
+function emptyValues(category: Category): Question["value"][] {
+  return VALUES.filter(value => {
+    const question = category.questions.find(item => item.value === value);
+    return !question || (!question.clue.trim() && !question.answer.trim());
+  });
+}
+
+function generationError(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.body.reason === "wordplay") return "This topic needs custom clues. Write your own or try a subject-based category.";
+    if (error.body.reason === "no-questions") return "Not enough matching clues were found. Add a private hint or try a broader topic.";
+    if (error.body.reason === "source-unavailable") return "Clue sources are temporarily unavailable. Please try again in a minute.";
+    if (error.status === 429) return "Please wait a moment before generating more clues.";
+    if (error.status < 500) return error.message;
+  }
+  return fallback;
+}
+
 export default function SetBuilder() {
   const { setId } = useParams<{ setId: string }>();
-  const navigate = useNavigate();
   const [gameSet, setGameSet] = useState<GameSet | null>(null);
   const [editingQ, setEditingQ] = useState<{
     catSlug: string;
@@ -98,32 +127,71 @@ export default function SetBuilder() {
   const [saveError, setSaveError] = useState("");
   const [newCatName, setNewCatName] = useState("");
   const [newCatHint, setNewCatHint] = useState("");
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categoryMode, setCategoryMode] = useState<"manual" | "generate">("manual");
+  const [categoryError, setCategoryError] = useState("");
+  const [editingCategory, setEditingCategory] = useState<string | null>(null);
+  const [hintForm, setHintForm] = useState("");
+  const [generationTarget, setGenerationTarget] = useState<GenerationTarget | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generationMessage, setGenerationMessage] = useState("");
-  /** Where the latest generation was started, so its status and errors appear next to that control. */
-  const [messageAnchor, setMessageAnchor] = useState<"board" | "panel">("board");
   const [messageIsError, setMessageIsError] = useState(false);
+  const [generationDetails, setGenerationDetails] = useState<string[]>([]);
   const [difficulty, setDifficulty] = useState<Difficulty>("party");
-  const panelStatusRef = useRef<HTMLDivElement>(null);
+  const generationStatusRef = useRef<HTMLDivElement>(null);
+  const boardHeadingRef = useRef<HTMLHeadingElement>(null);
+  const dialogReturnFocus = useRef<HTMLElement | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [reportState, setReportState] = useState<"idle" | "sending" | "sent">("idle");
-  const catInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    let cancelled = false;
     apiFetch<GameSet>(`/sets/${setId}`)
-      .then(setGameSet)
-      .finally(() => setLoading(false));
+      .then(value => { if (!cancelled) setGameSet(value); })
+      .catch(error => {
+        if (!cancelled) setLoadError(error instanceof Error ? error.message : "Could not load the board.");
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [setId]);
 
-  async function addCategory(e: React.FormEvent) {
+  function openCategoryDialog() {
+    rememberDialogFocus();
+    setCategoryError("");
+    setCategoryOpen(true);
+  }
+
+  function rememberDialogFocus() {
+    dialogReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  function restoreDialogFocus(event: Event) {
+    event.preventDefault();
+    const target = dialogReturnFocus.current;
+    if (target?.isConnected && !target.matches(":disabled, [aria-disabled='true']")) target.focus({ preventScroll: true });
+    else boardHeadingRef.current?.focus({ preventScroll: true });
+  }
+
+  function openGeneration(target: GenerationTarget) {
+    rememberDialogFocus();
+    setGenerationTarget(target);
+  }
+
+  async function submitCategory(e: React.FormEvent) {
     e.preventDefault();
     if (!newCatName.trim() || generating || saving || editingQ) return;
+    if (categoryMode === "generate") {
+      await generateCategory({ name: newCatName.trim(), hint: newCatHint.trim() });
+      return;
+    }
     const slug = slugify(newCatName);
     const hint = newCatHint.trim();
     const cat: Category = { name: newCatName.trim(), slug, ...(hint ? { hint } : {}), questions: [] };
     setSaving(true);
+    setCategoryError("");
     try {
       await apiFetch(`/sets/${setId}/categories`, {
         method: "POST",
@@ -134,9 +202,10 @@ export default function SetBuilder() {
       );
       setNewCatName("");
       setNewCatHint("");
-      catInputRef.current?.focus();
+      setCategoryOpen(false);
+      showMessage("", false);
     } catch (error) {
-      setGenerationMessage(error instanceof Error ? error.message : "Could not add the category.");
+      setCategoryError(error instanceof Error ? error.message : "Could not add the category. Please try again.");
     } finally {
       setSaving(false);
     }
@@ -146,54 +215,73 @@ export default function SetBuilder() {
     if (generating || saving || editingQ) return;
     if (!confirm("Delete this category and all its questions?")) return;
     setSaving(true);
+    setCategoryError("");
     try {
       await apiFetch(`/sets/${setId}/categories/${slug}`, { method: "DELETE" });
       setGameSet((prev) =>
         prev ? { ...prev, categories: prev.categories.filter((c) => c.slug !== slug) } : prev,
       );
+      setEditingCategory(null);
+      showMessage("", false);
     } catch (error) {
-      setGenerationMessage(error instanceof Error ? error.message : "Could not delete the category.");
+      setCategoryError(error instanceof Error ? error.message : "Could not delete the category. Please try again.");
     } finally {
       setSaving(false);
     }
   }
 
-  function showMessage(message: string, anchor: "board" | "panel", isError: boolean) {
+  function showMessage(message: string, isError: boolean) {
     setGenerationMessage(message);
-    setMessageAnchor(anchor);
     setMessageIsError(isError);
-    if (anchor === "panel" && message) {
-      requestAnimationFrame(() => panelStatusRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
+    if (isError && message) {
+      requestAnimationFrame(() => generationStatusRef.current?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "nearest",
+      }));
     }
   }
 
-  async function editHint(cat: Category) {
+  function openCategorySettings(cat: Category) {
     if (generating || saving || editingQ) return;
-    const input = window.prompt(
-      `What should "${cat.name}" be about? This steers generation and is never shown to players.`, cat.hint ?? "",
-    );
-    if (input === null) return;
-    const hint = input.replace(/\s+/g, " ").trim().slice(0, MAX_CATEGORY_HINT);
+    rememberDialogFocus();
+    setCategoryError("");
+    setHintForm(cat.hint ?? "");
+    setEditingCategory(cat.slug);
+  }
+
+  async function saveHint(event: React.FormEvent) {
+    event.preventDefault();
+    const cat = gameSet?.categories.find(item => item.slug === editingCategory);
+    if (!cat || generating || saving) return;
+    const hint = hintForm.replace(/\s+/g, " ").trim();
     const updated: Category = { name: cat.name, slug: cat.slug, ...(hint ? { hint } : {}), questions: cat.questions };
     setSaving(true);
+    setCategoryError("");
     try {
       const saved = await apiFetch<Category>(`/sets/${setId}/categories/${cat.slug}`, {
         method: "PUT",
         body: JSON.stringify({ ...updated, expectedCategory: cat }),
       });
       setGameSet((prev) => prev ? { ...prev, categories: prev.categories.map((c) => c.slug === cat.slug ? saved : c) } : prev);
+      setEditingCategory(null);
+      showMessage("", false);
     } catch (error) {
-      showMessage(error instanceof Error ? error.message : "Could not save the hint.", "board", true);
+      setCategoryError(error instanceof Error ? error.message : "Could not save the hint. Please try again.");
     } finally {
       setSaving(false);
     }
   }
 
   async function generateCategory(options: { slug?: string; name?: string; hint?: string } = {}) {
+    if (generating || saving || editingQ) return;
     const { slug, name, hint } = options;
-    const anchor = slug ? "board" : "panel";
+    const previousCategory = gameSet?.categories.find(category => category.slug === slug);
+    const previousCount = previousCategory?.questions.filter(questionReady).length ?? 0;
+    setCategoryOpen(false);
+    setGenerationTarget(null);
     setGenerating(true);
-    showMessage("", anchor, false);
+    showMessage(slug ? `Filling empty clues in “${previousCategory?.name}”…` : name ? `Creating “${name}”…` : "Finding a surprise category…", false);
+    setGenerationDetails([]);
     setSuggestions([]);
     try {
       const path = slug
@@ -218,37 +306,47 @@ export default function SetBuilder() {
         setNewCatName("");
         setNewCatHint("");
       }
-      const interpreted = result.interpretation ? `Interpreted as: ${result.interpretation} ` : "";
-      const missing = result.missingValues?.length
-        ? `No good questions were found for ${result.missingValues.map((value) => `$${value}`).join(", ")}; add those yourself. ` : "";
-      const written = result.generatedCount
-        ? `${result.generatedCount} ${result.generatedCount === 1 ? "clue was" : "clues were"} written by AI from Wikipedia; check them before playing. ` : "";
-      const repeated = result.repeatedParticipantHistory ? "Some questions were previously used. " : "";
-      showMessage(`${interpreted}${missing}${written}${repeated}Generated questions are editable.`, anchor, false);
+      const readyCount = VALUES.filter(value => questionReady(result.category.questions.find(question => question.value === value))).length;
+      const addedCount = readyCount - previousCount;
+      const remaining = VALUES.length - readyCount;
+      const missing = remaining ? ` ${remaining} ${remaining === 1 ? "slot still needs" : "slots still need"} a clue.` : "";
+      const repeated = result.repeatedParticipantHistory ? " Some clues were reused from an earlier game." : "";
+      showMessage(`Added ${addedCount} ${addedCount === 1 ? "clue" : "clues"} to “${result.category.name}”.${missing}${repeated}`, false);
+      setGenerationDetails([
+        ...(result.interpretation ? [`Topic understood as: ${result.interpretation}`] : []),
+        ...(result.missingValues?.length ? [`Empty slots: ${result.missingValues.map(value => `$${value}`).join(", ")}. Try filling them again or write your own clues.`] : []),
+      ]);
     } catch (error) {
       const offered = error instanceof ApiError && Array.isArray(error.body.suggestions)
         ? error.body.suggestions.filter((item): item is string => typeof item === "string") : [];
       setSuggestions(offered);
-      showMessage(`${error instanceof Error ? error.message : "Could not generate questions."}${offered.length ? " Try one of these instead:" : ""}`, anchor, true);
+      showMessage(generationError(error, "Could not generate clues. Please try again."), true);
+      setGenerationDetails(error instanceof Error ? [error.message] : []);
     } finally {
       setGenerating(false);
     }
   }
 
   async function generateBoard() {
+    if (generating || saving || editingQ) return;
+    setGenerationTarget(null);
     setGenerating(true);
-    showMessage("", "panel", false);
+    showMessage("Creating your board…", false);
+    setGenerationDetails([]);
+    setSuggestions([]);
     try {
       const result = await apiFetch<unknown>(
         `/sets/${setId}/generate-board`, { method: "POST", body: JSON.stringify({ difficulty }) },
       );
       if (!isGeneratedBoard(result)) {
-        throw new Error("The generated board response was invalid. Refresh the set to check whether it was saved.");
+        showMessage("We couldn’t confirm the new board. Refresh this page to check whether it was saved.", true);
+        return;
       }
       setGameSet((prev) => prev ? { ...prev, categories: result.categories } : prev);
-      showMessage(`${result.repeatedParticipantHistory ? "Some questions were previously used. " : ""}Generated questions are editable.`, "board", false);
+      showMessage(`Your 5-category board is ready to review.${result.repeatedParticipantHistory ? " Some clues were reused from an earlier game." : ""}`, false);
     } catch (error) {
-      showMessage(error instanceof Error ? error.message : "Could not generate the board.", "panel", true);
+      showMessage(generationError(error, "Could not generate the board. Please try again."), true);
+      setGenerationDetails(error instanceof Error ? [error.message] : []);
     } finally {
       setGenerating(false);
     }
@@ -256,6 +354,7 @@ export default function SetBuilder() {
 
   function openQuestionEditor(catSlug: string, value: number) {
     if (generating || saving) return;
+    rememberDialogFocus();
     const cat = gameSet?.categories.find((c) => c.slug === catSlug);
     const existing = cat?.questions.find((q) => q.value === value);
     setSaveError("");
@@ -266,16 +365,26 @@ export default function SetBuilder() {
 
   async function saveQuestion(e: React.FormEvent) {
     e.preventDefault();
+    if (!editingQ) return;
+    await persistQuestion({
+      value: editingQ.value as Question["value"],
+      clue: qForm.clue,
+      answer: qForm.answer,
+    });
+  }
+
+  async function deleteQuestion() {
+    if (!editingQ || !confirm(`Delete the $${editingQ.value} clue? The slot will be empty so you can write or generate a new one.`)) return;
+    await persistQuestion(null);
+  }
+
+  async function persistQuestion(replacement: Question | null) {
     if (!editingQ || !gameSet) return;
     setSaving(true);
     const cat = gameSet.categories.find((c) => c.slug === editingQ.catSlug)!;
     const newQuestions: Question[] = [
       ...cat.questions.filter((q) => q.value !== editingQ.value),
-      {
-        value: editingQ.value as Question["value"],
-        clue: qForm.clue,
-        answer: qForm.answer,
-      },
+      ...(replacement ? [replacement] : []),
     ].sort((a, b) => a.value - b.value);
     const updatedCat: Category = { ...cat, questions: newQuestions };
     setSaveError("");
@@ -295,6 +404,7 @@ export default function SetBuilder() {
           : prev,
       );
       setEditingQ(null);
+      showMessage("", false);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not save the question.");
     } finally {
@@ -302,13 +412,9 @@ export default function SetBuilder() {
     }
   }
 
-  const editingCatName = editingQ
-    ? gameSet?.categories.find((c) => c.slug === editingQ.catSlug)?.name
-    : null;
-  const editingOrigin = editingQ
-    ? gameSet?.categories.find((c) => c.slug === editingQ.catSlug)?.questions
-      .find((q) => q.value === editingQ.value)?.bankOrigin
-    : undefined;
+  const editingCat = editingQ ? gameSet?.categories.find(category => category.slug === editingQ.catSlug) : undefined;
+  const editingQuestion = editingCat?.questions.find(question => question.value === editingQ?.value);
+  const editingOrigin = editingQuestion?.bankOrigin;
 
   async function reportQuestion(questionId: string) {
     setReportState("sending");
@@ -321,183 +427,165 @@ export default function SetBuilder() {
     }
   }
 
-  const totalQuestions =
-    gameSet?.categories.reduce((sum, c) => sum + c.questions.length, 0) ?? 0;
+  const totalQuestions = gameSet?.categories.reduce((sum, category) =>
+    sum + VALUES.filter(value => questionReady(category.questions.find(question => question.value === value))).length, 0) ?? 0;
   const totalPossible = (gameSet?.categories.length ?? 0) * VALUES.length;
-  const progressPct =
-    totalPossible > 0 ? Math.round((totalQuestions / totalPossible) * 100) : 0;
-
-  const isComplete =
-    (gameSet?.categories.length ?? 0) > 0 &&
-    totalQuestions === totalPossible &&
-    (gameSet?.categories ?? []).every((cat) =>
-      VALUES.every((val) => {
-        const q = cat.questions.find((q) => q.value === val);
-        return q && q.clue.trim() && q.answer.trim();
-      }),
-    );
+  const isComplete = totalPossible > 0 && totalQuestions === totalPossible;
+  const busy = generating || saving;
+  const settingsCategory = gameSet?.categories.find(category => category.slug === editingCategory);
+  const fillingCategory = typeof generationTarget === "object" && generationTarget
+    ? gameSet?.categories.find(category => category.slug === generationTarget.slug) : undefined;
+  const generationTitle = generationTarget === "board" ? "Generate a full board"
+    : generationTarget === "surprise" ? "Surprise me with a category" : "Fill empty clues";
 
   function renderGenerationStatus() {
+    if (!generationMessage) return null;
     return (
-      <>
-        {generating && (
-          <p role="status" className="mb-4 text-sm text-on-surface-variant flex items-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin" /> Finding questions that fit… this can take up to 25 seconds.
-          </p>
+      <div
+        ref={generationStatusRef}
+        className={cn(
+          "mb-6 flex items-start gap-3 rounded-2xl px-4 py-3 scroll-mt-20",
+          messageIsError ? "bg-red-500/10 text-red-300" : "bg-secondary/5 text-on-surface",
         )}
-        {generationMessage && (
-          <p
-            role={messageIsError ? "alert" : "status"}
-            className={messageIsError
-              ? "mb-4 rounded-xl border border-red-500/30 bg-red-900/20 text-red-300 px-4 py-3 text-sm"
-              : "mb-4 text-sm text-on-surface-variant"}
-          >
+      >
+        {generating ? <Loader2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-secondary" />
+          : messageIsError ? <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          : <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />}
+        <div className="min-w-0 flex-1">
+          <p role={messageIsError ? "alert" : "status"} className="text-sm leading-relaxed">
             {generationMessage}
           </p>
+          {suggestions.length > 0 && !generating && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-on-surface-variant">Try another topic:</span>
+              {suggestions.map(suggestion => (
+                <Button
+                  key={suggestion}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="max-w-full whitespace-normal rounded-full"
+                  disabled={busy || !!editingQ || !!gameSet?.categories.some(cat => cat.name.toLowerCase() === suggestion.toLowerCase())}
+                  onClick={() => void generateCategory({ name: suggestion })}
+                >
+                  {suggestion}
+                </Button>
+              ))}
+            </div>
+          )}
+          {generationDetails.length > 0 && !generating && (
+            <details className="mt-2 text-xs text-on-surface-variant">
+              <summary className="w-fit cursor-pointer rounded-sm hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary">
+                {messageIsError ? "Error details" : "Generation details"}
+              </summary>
+              <div className="mt-2 space-y-1 leading-relaxed break-words">
+                {generationDetails.map((detail, index) => <p key={index}>{detail}</p>)}
+              </div>
+            </details>
+          )}
+        </div>
+        {!generating && (
+          <Button type="button" variant="ghost" size="icon" className="-mr-2 -mt-1 h-8 w-8 shrink-0" aria-label="Dismiss generation message"
+            onClick={() => { setGenerationMessage(""); setSuggestions([]); setGenerationDetails([]); }}>
+            <X aria-hidden="true" className="h-4 w-4" />
+          </Button>
         )}
-        {suggestions.length > 0 && !generating && (
-          <div className="mb-4 flex flex-wrap gap-2">
-            {suggestions.map((suggestion) => (
-              <Button
-                key={suggestion}
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={saving || !!editingQ || !!gameSet?.categories.some((cat) => cat.name.toLowerCase() === suggestion.toLowerCase())}
-                onClick={() => void generateCategory({ name: suggestion })}
-              >
-                {suggestion}
-              </Button>
-            ))}
-          </div>
-        )}
-      </>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+        <AlertCircle aria-hidden="true" className="mx-auto mb-4 h-8 w-8 text-tertiary" />
+        <h1 className="font-display text-2xl font-bold text-gold">Could not load your board</h1>
+        <p role="alert" className="my-4 text-sm text-on-surface-variant">{loadError}</p>
+        <Button onClick={() => window.location.reload()} variant="outline">Try again</Button>
+      </div>
     );
   }
 
   if (loading || !gameSet) {
     return (
-      <div className="flex items-center justify-center h-64 text-white/40">
-        <Loader2 className="w-8 h-8 animate-spin" />
+      <div role="status" className="flex items-center justify-center gap-3 py-24 text-on-surface-variant">
+        <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin" /> Loading your board…
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8">
-      {/* Header */}
-      <div className="flex items-center gap-4 mb-6 flex-wrap">
-        <Link to="/sets">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-on-surface-variant hover:text-white"
-          >
-            <ChevronLeft className="w-4 h-4" /> My Sets
-          </Button>
-        </Link>
-        <div className="flex-1 min-w-0">
-          <h1 className="font-display text-2xl font-bold text-white truncate">
+    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10">
+      <Link to="/sets" className="mb-6 inline-flex items-center gap-1 text-sm text-on-surface-variant hover:text-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold">
+        <ChevronLeft aria-hidden="true" className="h-4 w-4" /> My Sets
+      </Link>
+      <header className="mb-8 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <p className="mb-2 font-display text-xs font-bold uppercase tracking-[0.25em] text-secondary">The writer’s room</p>
+          <h1 className="font-display text-3xl font-black italic tracking-tight text-gold break-words sm:text-5xl">
             {gameSet.title}
           </h1>
-          <p className="text-xs text-on-surface-variant mt-0.5">
-            {gameSet.categories.length}{" "}
-            {gameSet.categories.length === 1 ? "category" : "categories"} ·{" "}
-            {totalQuestions}/{totalPossible} questions filled
-          </p>
         </div>
-        <Button
-          variant="gold"
-          size="lg"
-          disabled={generating || saving}
-          title="Changes save automatically. Host or Host for me from My Sets."
-          onClick={() => navigate("/sets")}
-        >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-          Save &amp; return to My Sets
+        <Button variant="gold" size="lg" asChild className="shrink-0 rounded-full px-6 aria-disabled:pointer-events-none aria-disabled:opacity-50">
+          <Link to="/sets" aria-disabled={busy} onClick={event => { if (busy) event.preventDefault(); }}>
+            <span className="inline-flex items-center gap-2 text-navy"><Check aria-hidden="true" className="h-4 w-4" /> Done</span>
+          </Link>
         </Button>
-      </div>
+        <p className="col-span-2 text-sm text-on-surface-variant">Your changes save automatically.</p>
+      </header>
 
-      {/* Progress bar */}
-      {totalPossible > 0 && (
-        <div className="mb-6">
-          <div className="h-1.5 rounded-full bg-outline-variant/20 overflow-hidden">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all duration-500",
-                isComplete
-                  ? "bg-linear-to-r from-emerald-500 to-emerald-400"
-                  : "bg-linear-to-r from-secondary/60 to-secondary",
-              )}
-              style={{ width: `${progressPct}%` }}
-            />
+      <section aria-labelledby="board-heading">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 id="board-heading" ref={boardHeadingRef} tabIndex={-1}
+              className="w-fit rounded-sm font-display text-lg font-extrabold uppercase tracking-wide text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary">Your board</h2>
+            <p className={cn("mt-1 flex items-center gap-1.5 text-sm tabular-nums", isComplete ? "text-secondary" : "text-on-surface-variant")}>
+              {isComplete ? <><CheckCircle2 aria-hidden="true" className="h-4 w-4" /> Ready to host · {totalQuestions} clues</>
+                : totalPossible ? `${totalQuestions} of ${totalPossible} clues ready` : "Make it yours, one category at a time."}
+            </p>
           </div>
-          {isComplete ? (
-            <p className="text-xs text-emerald-400 font-display font-bold mt-1.5 flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> All questions complete —
-              ready to host!
-            </p>
-          ) : (
-            <p className="text-xs text-on-surface-variant mt-1.5">
-              {progressPct}% complete · {totalPossible - totalQuestions}{" "}
-              question{totalPossible - totalQuestions !== 1 ? "s" : ""}{" "}
-              remaining
-            </p>
+          {gameSet.categories.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" variant="ghost" disabled={busy} className="rounded-full text-secondary hover:text-secondary"
+                onClick={() => openGeneration("surprise")}>
+                <Sparkles aria-hidden="true" className="h-4 w-4" />
+                <span className="hidden sm:inline">Surprise category</span><span className="sm:hidden">Surprise me</span>
+              </Button>
+              <Button type="button" variant="outline" disabled={busy} className="rounded-full" onClick={openCategoryDialog}>
+                <Plus aria-hidden="true" className="h-4 w-4" /> Add category
+              </Button>
+            </div>
           )}
         </div>
-      )}
-
-      {/* Board */}
-      {messageAnchor === "board" && renderGenerationStatus()}
+        {renderGenerationStatus()}
       {gameSet.categories.length > 0 ? (
-        <div className="overflow-x-auto mb-6 rounded-xl border border-outline-variant/20 shadow-[0_8px_40px_rgba(0,0,0,0.5)]">
+        <div role="region" aria-label="Editable question board" tabIndex={0}
+          className="-mx-4 overflow-x-auto px-1 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary sm:-mx-3">
           <table
-            className="w-full border-collapse"
-            style={{
-              minWidth: `${Math.max(gameSet.categories.length * 150, 400)}px`,
-            }}
+            className="w-full table-fixed border-separate border-spacing-3"
+            style={{ minWidth: `${gameSet.categories.length * 180}px` }}
           >
+            <caption className="sr-only">Choose a dollar value to write or edit a clue. Category settings contain private hints.</caption>
             <thead>
               <tr>
                 {gameSet.categories.map((cat) => (
-                  <th
-                    key={cat.slug}
-                    className="group/header relative bg-board border-b-2 border-black/40 px-5 pt-4 pb-3 text-center align-top"
-                  >
-                    <button
-                      disabled={generating || saving || !!editingQ}
-                      onClick={() => deleteCategory(cat.slug)}
-                      className="absolute top-1.5 right-1.5 opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 text-white/30 hover:text-red-400 transition-all"
-                      title="Delete category"
-                      aria-label={`Delete ${cat.name}`}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                    <div className="min-h-[3rem] flex items-center justify-center">
-                      <span className="font-display font-bold text-xs text-white uppercase tracking-widest leading-tight break-words">
-                        {cat.name}
-                      </span>
-                    </div>
+                  <th key={cat.slug} scope="col" className="rounded-3xl bg-[#301a4d] px-3 py-3 text-center align-top">
                     <button
                       type="button"
-                      disabled={generating || saving || !!editingQ}
-                      onClick={() => void editHint(cat)}
-                      title="Describe what this category is about to steer generation. Players never see it."
-                      className="block mx-auto max-w-full text-[11px] italic text-white/45 hover:text-white/80 disabled:opacity-40 line-clamp-2 break-words"
+                      disabled={busy}
+                      onClick={() => openCategorySettings(cat)}
+                      aria-label={`Category settings for ${cat.name}`}
+                      className="group flex min-h-14 w-full items-center justify-center gap-2 rounded-xl px-1 text-gold hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold disabled:opacity-50"
                     >
-                      {cat.hint ? `Hint: ${cat.hint}` : "+ Add hint"}
+                      <span className="line-clamp-3 min-w-0 break-words font-display text-xs font-extrabold uppercase leading-snug tracking-wide">{cat.name}</span>
+                      <Pencil aria-hidden="true" className="h-3 w-3 shrink-0 text-on-surface-variant group-hover:text-gold" />
                     </button>
-                    <button
-                      type="button"
-                      disabled={generating || saving || !!editingQ || !VALUES.some((value) => {
-                        const question = cat.questions.find((item) => item.value === value);
-                        return !question || (!question.clue.trim() && !question.answer.trim());
-                      })}
-                      onClick={() => void generateCategory({ slug: cat.slug })}
-                      className="mt-2 text-xs text-secondary hover:text-white disabled:opacity-40"
-                    >
-                      Fill empty clues
-                    </button>
+                    {emptyValues(cat).length > 0 ? (
+                      <button type="button" disabled={busy} onClick={() => openGeneration({ slug: cat.slug })}
+                        aria-label={`Fill empty clues in ${cat.name}`}
+                        className="mt-1 inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-secondary hover:bg-secondary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:opacity-50">
+                        <Sparkles aria-hidden="true" className="h-3 w-3" /> Fill blanks
+                      </button>
+                    ) : <span className="mt-1 block h-9" aria-hidden="true" />}
                   </th>
                 ))}
               </tr>
@@ -507,37 +595,20 @@ export default function SetBuilder() {
                 <tr key={val}>
                   {gameSet.categories.map((cat) => {
                     const q = cat.questions.find((q) => q.value === val);
+                    const filled = questionReady(q);
                     return (
-                      <td
-                        key={cat.slug}
-                        onClick={() => openQuestionEditor(cat.slug, val)}
-                        className={cn(
-                          "border border-black/40 text-center cursor-pointer transition-all duration-150 h-[4.5rem] group/cell",
-                          q
-                            ? "bg-board hover:bg-board-hover"
-                            : "bg-navy-3 hover:bg-navy-2",
-                        )}
-                      >
-                        {q ? (
-                          <div className="flex flex-col items-center justify-center gap-0.5">
-                            <span className="font-display font-bold text-2xl text-gold">
-                              ${val}
-                            </span>
-                            <CheckCircle2 className="w-3 h-3 text-gold/50" />
-                          </div>
-                        ) : (
-                          <div className="flex flex-col items-center justify-center gap-0.5">
-                            <span className="font-display text-gold/30 text-xl font-bold group-hover/cell:text-gold/60 transition-colors">
-                              ${val}
-                            </span>
-                            <div className="flex items-center gap-1 opacity-0 group-hover/cell:opacity-100 transition-opacity">
-                              <Pencil className="w-2.5 h-2.5 text-secondary/60" />
-                              <span className="text-[10px] text-secondary/60 font-display uppercase tracking-wider">
-                                Add
-                              </span>
-                            </div>
-                          </div>
-                        )}
+                      <td key={cat.slug}>
+                        <button type="button" disabled={busy} onClick={() => openQuestionEditor(cat.slug, val)}
+                          aria-label={`${filled ? "Edit" : q ? "Finish" : "Add"} ${cat.name} $${val} clue`}
+                          className={cn(
+                            "group relative flex h-20 w-full flex-col items-center justify-center gap-1 rounded-3xl border text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-navy disabled:opacity-50",
+                            filled ? "border-secondary/15 bg-surface-2 text-secondary hover:border-secondary/50 hover:bg-surface-bright"
+                              : "border-dashed border-outline-variant/60 bg-navy-2/30 text-on-surface-variant hover:border-secondary/60 hover:bg-surface-2",
+                          )}>
+                          {filled && <Check aria-hidden="true" className="absolute right-3 top-3 h-3.5 w-3.5 text-secondary/60" />}
+                          <span className="font-display text-3xl font-black tabular-nums">${val}</span>
+                          {!filled && <span className="text-[11px] font-medium">{q ? "Finish clue" : "Add clue"}</span>}
+                        </button>
                       </td>
                     );
                   })}
@@ -547,150 +618,192 @@ export default function SetBuilder() {
           </table>
         </div>
       ) : (
-        <div className="rounded-2xl border border-outline-variant/20 bg-navy-2 p-12 text-center mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-surface-2 border border-outline-variant/20 flex items-center justify-center mx-auto mb-4">
-            <Plus className="w-6 h-6 text-outline" />
+        <div className="flex min-h-96 flex-col items-center justify-center py-12 text-center">
+          <div className="mb-6 flex h-20 w-20 -rotate-6 items-center justify-center rounded-3xl bg-secondary/10 text-secondary">
+            <LayoutGrid aria-hidden="true" className="h-9 w-9" />
           </div>
-          <p className="text-white font-display font-bold">No categories yet</p>
-          <p className="text-on-surface-variant text-sm mt-1">
-            Add your first category below to start building the board.
+          <h3 className="font-display text-3xl font-black tracking-tight text-gold">Every great game starts here.</h3>
+          <p className="mt-3 max-w-sm text-sm leading-relaxed text-on-surface-variant">
+            Choose your own topics, or let us make a full board for you.
           </p>
+          <div className="mt-7 flex flex-wrap justify-center gap-3">
+            <Button type="button" variant="gold" size="lg" className="rounded-full" disabled={busy} onClick={openCategoryDialog}>
+              <Plus aria-hidden="true" className="h-4 w-4" /> Add a category
+            </Button>
+            <Button type="button" variant="outline" size="lg" className="rounded-full" disabled={busy} onClick={() => openGeneration("board")}>
+              <Sparkles aria-hidden="true" className="h-4 w-4" /> Generate a full board
+            </Button>
+          </div>
+          <Button type="button" variant="ghost" className="mt-3 rounded-full text-on-surface-variant" disabled={busy} onClick={() => openGeneration("surprise")}>
+            Surprise me with one category
+          </Button>
         </div>
       )}
+        {gameSet.categories.length > 0 && <p className="mt-3 text-center text-xs text-on-surface-variant">
+          {gameSet.categories.length > 1 && <span className="sm:hidden">Scroll sideways for more categories. </span>}
+          Choose a tile to write or edit a clue.
+        </p>}
+      </section>
 
-      {/* Add Category */}
-      <div className="rounded-2xl border border-outline-variant/20 bg-navy-2 p-5">
-        <p className="text-xs font-display font-bold uppercase tracking-widest text-on-surface-variant mb-3">
-          Add Category
-        </p>
-        <form onSubmit={addCategory} className="flex flex-wrap gap-2">
-          <Input
-            ref={catInputRef}
-            value={newCatName}
-            disabled={generating || saving || !!editingQ}
-            onChange={(e) => setNewCatName(e.target.value)}
-            maxLength={MAX_CATEGORY_NAME}
-            aria-describedby="category-name-help"
-            placeholder="e.g. Katseye, Famous Quotes, 2010s Music…"
-            className="flex-1 min-w-[12rem]"
-          />
-          <Input
-            value={newCatHint}
-            disabled={generating || saving || !!editingQ}
-            onChange={(e) => setNewCatHint(e.target.value)}
-            maxLength={MAX_CATEGORY_HINT}
-            aria-label="Category hint (optional)"
-            aria-describedby="category-name-help"
-            placeholder="Optional hint, e.g. K-pop girl group"
-            className="flex-1 min-w-[12rem]"
-          />
-          <Button type="submit" variant="board" disabled={!newCatName.trim() || generating || saving || !!editingQ}>
-            <Plus className="w-4 h-4" />
-            Add
-          </Button>
-        </form>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-3"
-          disabled={generating || saving || !!editingQ}
-          onClick={() => void generateCategory(newCatName.trim() ? { name: newCatName.trim(), hint: newCatHint.trim() } : {})}
-          title={newCatName.trim() ? "Create this category with five generated questions" : "Pick a random category with five questions"}
-        >
-          {generating
-            ? <><Loader2 className="w-4 h-4 animate-spin" /> Generating…</>
-            : newCatName.trim() ? `Generate “${newCatName.trim()}”` : "Surprise me with a category"}
-        </Button>
-        {gameSet.categories.length === 0 && <Button
-          type="button"
-          variant="outline"
-          className="mt-3 ml-2"
-          disabled={generating || saving || !!editingQ}
-          onClick={() => void generateBoard()}
-        >
-          Generate a 5-category game
-        </Button>}
-        <p id="category-name-help" className="text-xs text-on-surface-variant/50 mt-2">
-          The hint steers generation and is never shown to players, like “give the definition, answer is the term” for Urban Dictionary Terms.
-          {newCatName.length > MAX_CATEGORY_NAME - 15 && ` ${newCatName.length}/${MAX_CATEGORY_NAME} characters.`}
-        </p>
-        <DifficultyToggle value={difficulty} onChange={setDifficulty} disabled={generating} className="mt-4 pt-4 border-t border-white/8" />
-        <div ref={panelStatusRef} className="mt-3 empty:hidden">
-          {messageAnchor === "panel" && renderGenerationStatus()}
-        </div>
-        {gameSet.categories.length > 0 && (
-          <p className="text-xs text-on-surface-variant/50 mt-2">
-            {gameSet.categories.length}/6 categories · Standard Jeopardy uses 6
-            categories
-          </p>
-        )}
-      </div>
+      <Dialog open={categoryOpen} onOpenChange={open => { if (!saving) setCategoryOpen(open); }}>
+        <DialogContent className={EDITOR_DIALOG_CLASS} onCloseAutoFocus={restoreDialogFocus}>
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-black text-gold">Add a category</DialogTitle>
+            <DialogDescription>Pick a topic, then choose how to fill it.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitCategory} className="space-y-5">
+            <div className="flex gap-1 rounded-full bg-navy-2 p-1" aria-label="How to fill this category">
+              {(["manual", "generate"] as const).map(mode => (
+                <button key={mode} type="button" aria-pressed={categoryMode === mode} disabled={busy} onClick={() => setCategoryMode(mode)}
+                  className={cn("flex min-h-10 flex-1 items-center justify-center gap-2 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
+                    categoryMode === mode ? "bg-surface-bright text-gold" : "text-on-surface-variant hover:text-white")}>
+                  {mode === "manual" ? <Pencil aria-hidden="true" className="h-4 w-4" /> : <Sparkles aria-hidden="true" className="h-4 w-4" />}
+                  {mode === "manual" ? "Write my own" : "Generate clues"}
+                </button>
+              ))}
+            </div>
+            <div>
+              <label htmlFor="category-name" className="mb-2 block text-sm font-semibold text-on-surface">Category name</label>
+              <Input id="category-name" name="categoryName" autoComplete="off" required value={newCatName}
+                onChange={event => setNewCatName(event.target.value)} maxLength={MAX_CATEGORY_NAME} disabled={busy}
+                placeholder="e.g. Katseye, Famous Quotes…" className="h-12 rounded-xl" />
+            </div>
+            <div>
+              <label htmlFor="category-hint" className="mb-2 block text-sm font-semibold text-on-surface">
+                Private hint <span className="font-normal text-on-surface-variant">(optional)</span>
+              </label>
+              <Input id="category-hint" name="categoryHint" autoComplete="off" value={newCatHint}
+                onChange={event => setNewCatHint(event.target.value)} maxLength={MAX_CATEGORY_HINT} disabled={busy}
+                aria-describedby="private-hint-help" placeholder="e.g. The girl group, not cat facts…" className="h-12 rounded-xl" />
+              <p id="private-hint-help" className="mt-2 text-xs text-on-surface-variant">Helps generated clues stay on topic. Players won’t see it.</p>
+            </div>
+            {categoryMode === "generate" && <DifficultyToggle value={difficulty} onChange={setDifficulty} disabled={busy} className={EDITOR_DIFFICULTY_CLASS} />}
+            {categoryError && <p role="alert" className="text-sm text-red-300">{categoryError}</p>}
+            <DialogFooter>
+              <Button type="button" variant="ghost" disabled={busy} className="rounded-full" onClick={() => setCategoryOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="gold" disabled={busy || !newCatName.trim()} className="rounded-full">
+                {saving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : categoryMode === "manual" ? <Plus aria-hidden="true" className="h-4 w-4" /> : <Sparkles aria-hidden="true" className="h-4 w-4" />}
+                {saving ? "Adding…" : categoryMode === "manual" ? "Add category" : "Generate category"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-      {/* Question Editor Modal */}
+      <Dialog open={!!editingCategory} onOpenChange={open => { if (!open && !saving) setEditingCategory(null); }}>
+        <DialogContent className={EDITOR_DIALOG_CLASS} onCloseAutoFocus={restoreDialogFocus}>
+          <DialogHeader>
+            <DialogTitle className="pr-6 text-2xl font-black text-gold break-words">{settingsCategory?.name}</DialogTitle>
+            <DialogDescription>A private hint helps generated clues stay on topic.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={saveHint} className="space-y-4">
+            <div>
+              <label htmlFor="edit-category-hint" className="mb-2 block text-sm font-semibold text-on-surface">Private hint (optional)</label>
+              <textarea id="edit-category-hint" name="categoryHint" autoComplete="off" value={hintForm} maxLength={MAX_CATEGORY_HINT} disabled={saving}
+                onChange={event => setHintForm(event.target.value)} rows={3} placeholder="e.g. Disney Channel shows from the 2000s…"
+                aria-describedby="edit-hint-help"
+                className="w-full resize-y rounded-xl border border-white/20 bg-navy-2 px-3 py-3 text-sm text-white placeholder:text-on-surface-variant/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold" />
+              <p id="edit-hint-help" className="mt-1 text-xs text-on-surface-variant">Never shown to players.</p>
+            </div>
+            {categoryError && <p role="alert" className="text-sm text-red-300">{categoryError}</p>}
+            <DialogFooter className="flex-wrap justify-between border-t border-outline-variant/30 pt-4">
+              <Button type="button" variant="ghost" disabled={saving} className="rounded-full text-red-300 hover:bg-red-500/10 hover:text-red-200"
+                onClick={() => { if (settingsCategory) void deleteCategory(settingsCategory.slug); }}>
+                <Trash2 aria-hidden="true" className="h-4 w-4" /> Delete category
+              </Button>
+              <Button type="submit" variant="gold" disabled={saving} className="rounded-full">
+                {saving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <Check aria-hidden="true" className="h-4 w-4" />}
+                {saving ? "Saving…" : "Save hint"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!generationTarget} onOpenChange={open => { if (!open) setGenerationTarget(null); }}>
+        <DialogContent className={EDITOR_DIALOG_CLASS} onCloseAutoFocus={restoreDialogFocus}>
+          <DialogHeader>
+            <DialogTitle className="pr-6 text-2xl font-black text-gold">{generationTitle}</DialogTitle>
+            <DialogDescription>
+              {generationTarget === "board" ? "Start with 5 categories and 25 clues. You can edit anything afterward."
+                : generationTarget === "surprise" ? "We’ll choose a topic and fill it with 5 clues."
+                : <>Add clues to the empty slots in <strong>{fillingCategory?.name}</strong>. Your existing clues stay unchanged.</>}
+            </DialogDescription>
+          </DialogHeader>
+          <DifficultyToggle value={difficulty} onChange={setDifficulty} className={EDITOR_DIFFICULTY_CLASS} />
+          <DialogFooter>
+            <Button type="button" variant="ghost" className="rounded-full" onClick={() => setGenerationTarget(null)}>Cancel</Button>
+            <Button type="button" variant="gold" className="rounded-full" disabled={busy}
+              onClick={() => {
+                if (generationTarget === "board") void generateBoard();
+                else if (generationTarget === "surprise") void generateCategory();
+                else if (generationTarget) void generateCategory({ slug: generationTarget.slug });
+              }}>
+              <Sparkles aria-hidden="true" className="h-4 w-4" />
+              {generationTarget === "board" ? "Generate board" : generationTarget === "surprise" ? "Generate category" : "Fill blanks"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog
         open={!!editingQ}
         onOpenChange={(o) => {
-          if (!o) setEditingQ(null);
+          if (!o && !saving) setEditingQ(null);
         }}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className={cn(EDITOR_DIALOG_CLASS, "max-w-xl")} onCloseAutoFocus={restoreDialogFocus}>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <span className="text-on-surface-variant font-normal">
-                {editingCatName}
-              </span>
-              <span className="text-gold font-display font-black">
-                ${editingQ?.value}
-              </span>
-            </DialogTitle>
+            <DialogTitle className="text-2xl font-black text-gold">{editingQuestion ? "Edit" : "Write"} ${editingQ?.value} clue</DialogTitle>
+            <DialogDescription className="break-words">{editingCat?.name}</DialogDescription>
           </DialogHeader>
           <form onSubmit={saveQuestion} className="flex flex-col gap-4 mt-1">
             <div>
-              <label className="block text-xs font-display font-bold uppercase tracking-widest text-on-surface-variant mb-2">
-                Clue{" "}
-                <span className="normal-case tracking-normal font-sans font-normal text-on-surface-variant/50">
-                  (what players see on screen)
-                </span>
-              </label>
+              <label htmlFor="question-clue" className="mb-2 block text-sm font-semibold text-on-surface">Clue</label>
               <textarea
+                id="question-clue"
+                name="clue"
+                autoComplete="off"
+                disabled={saving}
                 value={qForm.clue}
                 onChange={(e) =>
                   setQForm((f) => ({ ...f, clue: e.target.value }))
                 }
                 rows={3}
-                className="w-full rounded-lg border border-outline-variant/40 bg-navy-3 px-3 py-2.5 text-sm text-white placeholder:text-on-surface-variant/40 focus:outline-none focus:ring-2 focus:ring-gold/50 focus:border-gold/60 transition-colors resize-none"
-                placeholder="This U.S. state is known as the Sunshine State."
-                autoFocus
+                className="w-full resize-y rounded-xl border border-white/20 bg-navy-2 px-3 py-3 text-sm text-white placeholder:text-on-surface-variant/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                placeholder="e.g. This U.S. state is known as the Sunshine State…"
               />
             </div>
             <div>
-              <label className="block text-xs font-display font-bold uppercase tracking-widest text-on-surface-variant mb-2">
-                Answer{" "}
-                <span className="normal-case tracking-normal font-sans font-normal text-on-surface-variant/50">
-                  (accepted correct response)
-                </span>
-              </label>
+              <label htmlFor="question-answer" className="mb-2 block text-sm font-semibold text-on-surface">Answer</label>
               <Input
+                id="question-answer"
+                name="answer"
+                autoComplete="off"
+                disabled={saving}
                 value={qForm.answer}
                 onChange={(e) =>
                   setQForm((f) => ({ ...f, answer: e.target.value }))
                 }
-                placeholder="What is Florida?"
+                placeholder="e.g. Florida…"
+                className="h-12 rounded-xl"
               />
             </div>
             {editingOrigin && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+              <details className="text-xs text-on-surface-variant">
+                <summary className="w-fit cursor-pointer rounded-sm hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary">Source &amp; reporting</summary>
+                <div className="mt-2 flex flex-wrap items-center gap-2 leading-relaxed">
                 {editingOrigin.generated ? (
                   <span>
-                    AI-written from Wikipedia:{" "}
+                    Reference:{" "}
                     <a href={editingOrigin.generated.sourceUrl} target="_blank" rel="noreferrer" className="underline hover:text-white">
                       {editingOrigin.generated.sourceTitle}
                     </a>
-                    . Check it before playing.
+                    .
                   </span>
                 ) : (
                   <>
-                    <span>From the question bank (AI-reviewed).</span>
+                    <span>From the question bank.</span>
                     <button
                       type="button"
                       disabled={reportState !== "idle"}
@@ -701,13 +814,27 @@ export default function SetBuilder() {
                     </button>
                   </>
                 )}
-              </div>
+                </div>
+              </details>
             )}
             {saveError && <p role="alert" className="text-sm text-red-400">{saveError}</p>}
-            <DialogFooter>
+            <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+              {editingQuestion ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={saving}
+                  className="rounded-full text-red-300 hover:bg-red-500/10 hover:text-red-200 sm:mr-auto"
+                  onClick={() => void deleteQuestion()}
+                >
+                  <Trash2 aria-hidden="true" className="h-4 w-4" /> Delete clue
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"
+                disabled={saving}
+                className="rounded-full"
                 onClick={() => setEditingQ(null)}
               >
                 Cancel
@@ -715,10 +842,11 @@ export default function SetBuilder() {
               <Button
                 type="submit"
                 variant="gold"
+                className="rounded-full"
                 disabled={saving || !qForm.clue.trim() || !qForm.answer.trim()}
               >
                 {saving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <><Loader2 aria-hidden="true" className="w-4 h-4 animate-spin" /> Saving…</>
                 ) : (
                   "Save Question"
                 )}
