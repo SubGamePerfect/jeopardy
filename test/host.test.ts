@@ -5,7 +5,7 @@ import {
   HOST_PACING, hostClueTiming, openQuickBuzzer, startQuickSession, transitionQuickSession, withHostPacing,
 } from '../lambda/game/quick-session';
 import { parseQuickSettings } from '../lambda/game/quick-settings';
-import { decideSpeakableNames } from '../lambda/question-bank/decisions';
+import { decideNameGenders, decideSpeakableNames } from '../lambda/question-bank/decisions';
 import { DecisionModel, JevError } from '../lambda/question-bank/jev';
 import { lineKey } from '../lambda/host/audio-store';
 import { HOSTS } from '../lambda/host/hosts';
@@ -14,7 +14,7 @@ import { parseScript } from '../lambda/host/script';
 import { shapeLine } from '../lambda/host/speech-text';
 import type { HostSnapshot } from '../frontend/src/lib/hostCues.js' with { 'resolution-mode': 'import' };
 
-const { clueCue, finalMoment, hostEvents, resultMoment }: typeof import('../frontend/src/lib/hostCues.js', {
+const { clueCue, finalMoment, hostEvents, momentCues, resultMoment, validSheet }: typeof import('../frontend/src/lib/hostCues.js', {
   with: { 'resolution-mode': 'import' }
 }) = require('../frontend/src/lib/hostCues');
 
@@ -151,6 +151,22 @@ describe('speakable names', () => {
   });
 });
 
+describe('name genders', () => {
+  const choice = (picks: Record<string, [string, number]>): DecisionModel => ({
+    model: 'fake', ask: async (_state, questions) => Object.fromEntries(Object.keys(questions).map((id, index) => {
+      const [pick, p] = Object.values(picks)[index];
+      return [id, { type: 'choice' as const, choice: pick, probabilities: { [pick]: p } }];
+    })),
+  });
+
+  test('assumes a gender only for confident female or male answers', async () => {
+    const genders = await decideNameGenders(choice({
+      Emily: ['female', 0.97], Jake: ['male', 0.95], Sam: ['male', 0.6], xXgamerXx: ['unclear', 0.9],
+    }), ['Emily', 'Jake', 'Sam', 'xXgamerXx']);
+    expect(Object.fromEntries(genders)).toEqual({ Emily: 'female', Jake: 'male' });
+  });
+});
+
 describe('host preparation', () => {
   test('renders intro first, names only for speakable players, clues cheapest first', () => {
     const tasks = hostTasks(game(), 'Intro', { 'science-200': 'A pun' }, new Set(['Ada']));
@@ -214,6 +230,20 @@ describe('host preparation', () => {
     expect(sheet).toMatchObject({ host: 'jason', status: 'ready', recorded: true, clues: {}, characters: 0 });
     expect(render).not.toHaveBeenCalled();
     expect(writeScript).not.toHaveBeenCalled();
+  });
+
+  test('a recorded host marks confidently gendered players and ships their extra lines', async () => {
+    const ask: DecisionModel['ask'] = async (_s, questions) => Object.fromEntries(Object.keys(questions).map((id, index) =>
+      [id, { type: 'choice' as const, choice: index === 0 ? 'female' : 'unclear', probabilities: { female: 0.95, unclear: 0.95 } }]));
+    const jason = { ...room, quickSettings: { host: 'jason' } };
+    const sheet = await prepareHost(deps(jason, 0, { jev: { model: 'fake', ask } }).value, 'ABCD');
+    expect(sheet?.names).toEqual({ Ada: { gender: 'female' } });
+    expect(sheet?.gendered?.female?.correct_low?.length).toBeGreaterThan(0);
+
+    const failing = deps(jason, 0, { jev: { model: 'fake', ask: async () => { throw new JevError('down'); } } }).value;
+    const neutral = await prepareHost(failing, 'ABCD');
+    expect(neutral).toMatchObject({ status: 'ready', names: {} });
+    expect(neutral?.gendered).toBeUndefined();
   });
 
   test('renders nothing once the monthly budget is spent', async () => {
@@ -287,5 +317,22 @@ describe('TV host cues', () => {
     const voiced = { ...sheet, recorded: undefined, clues: { 'history:200': cue('read') } };
     expect(clueCue(voiced, 'history:200', new Set())?.url).toBe('read');
     expect(clueCue({ ...voiced, clues: {} }, 'history:200', new Set())).toBeUndefined();
+  });
+
+  test('adds gendered lines only for players the server was sure about', () => {
+    const cue = (url: string) => ({ url: `/host-audio/${url}`, ms: 800 });
+    const sheet = {
+      host: 'jason', streamId: 's1', status: 'ready' as const, recorded: true,
+      library: { correct_low: [cue('nice')], clue_copout: [cue('nope')] },
+      gendered: { female: { correct_low: [cue('atta-girl')], clue_copout: [cue('lady')] } },
+      names: { Ada: { gender: 'female' as const }, Sam: {} }, callouts: {}, clues: {}, puns: {}, reveals: {},
+    };
+    expect(validSheet(sheet)).toBe(true);
+    expect(validSheet({ ...sheet, names: { Ada: { gender: 'other' } } })).toBe(false);
+    expect(momentCues(sheet, 'correct_low', 'Ada')?.map(item => item.url)).toEqual(['/host-audio/nice', '/host-audio/atta-girl']);
+    expect(momentCues(sheet, 'correct_low', 'Sam')?.map(item => item.url)).toEqual(['/host-audio/nice']);
+    expect(momentCues(sheet, 'correct_low', 'Nobody')?.map(item => item.url)).toEqual(['/host-audio/nice']);
+    expect(clueCue(sheet, 'history:200', new Set(['/host-audio/nope']), () => 0, 'Ada')?.url).toBe('/host-audio/lady');
+    expect(clueCue(sheet, 'history:200', new Set(['/host-audio/nope']), () => 0, 'Sam')?.url).toBe('/host-audio/nope');
   });
 });

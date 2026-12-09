@@ -387,12 +387,6 @@
    "url": "/host-audio/lib/jason/IhIV6tGIfCDRiEWRB_R8nylkaSGq9yOd.mp3"
   },
   {
-   "text": "My man. Guys, do your thing",
-   "start": 13189.922,
-   "end": 13191.539688,
-   "url": "/host-audio/lib/jason/3cXhU-3w0oDM6Qe2p1JeuPh-27WdwP4c.mp3"
-  },
-  {
    "text": "Yeah, I'm gonna pass",
    "start": 24884.827125,
    "end": 24886.517313,
@@ -661,6 +655,12 @@
    "start": 4699.717688,
    "end": 4700.32125,
    "url": "/host-audio/lib/jason/ilmoE_l-CgW5pU_pgIlnPuOm-hIBSSNy.mp3"
+  },
+  {
+   "text": "Not in the mood",
+   "start": 13808.500125,
+   "end": 13809.150563,
+   "url": "/host-audio/lib/jason/pUZBBL5kZrmsLnzV1jHuUa0S-HqpCyaM.mp3"
   }
  ],
  "pick": [
@@ -2743,6 +2743,282 @@
    "start": 1676.753375,
    "end": 1677.905375,
    "url": "/host-audio/lib/jason/g4UgtcC_PeWkJCREbvozHnBidAFdrTPQ.mp3"
+  }
+ ],
+ "clue_copout:female": [
+  {
+   "text": "You got this, lady",
+   "start": 26847.77625,
+   "end": 26848.774438,
+   "url": "/host-audio/lib/jason/NVjwL5oWnr5_Jygy6o-qlnoXJyl0J69c.mp3"
+  },
+  {
+   "text": "Lady, I'm not doing this",
+   "start": 11589.62375,
+   "end": 11591.071938,
+   "url": "/host-audio/lib/jason/WMLucZJuSrh0GGI_ow-1KAeFH8Xdoujz.mp3"
+  },
+  {
+   "text": "You might want to let him deal with this one, lady",
+   "start": 27440.137188,
+   "end": 27442.053875,
+   "url": "/host-audio/lib/jason/Y0kMp9toTDUMN7G309Rz5jcuSTbF3aLX.mp3"
+  }
+ ],
+ "correct:female": [
+  {
+   "text": "Atta girl",
+   "start": 1176.059563,
+   "end": 1176.743813,
+   "url": "/host-audio/lib/jason/fU3XqFPvfarSvti1lQCAHp9roPJVuJcC.mp3"
+  },
+  {
+   "text": "She gets it.",
+   "start": 17706.991063,
+   "end": 17707.6755,
+   "url": "/host-audio/lib/jason/SybA9unqeo17ca2oi8-Y4As4HPe438Oa.mp3"
+  },
+  {
+   "text": "Killing it, lady.",
+   "start": 11505.349562,
+   "end": 11506.306062,
+   "url": "/host-audio/lib/jason/KkbUqWUYqfE9Tc1ND_khTAU9Nd9tvvxw.mp3"
+  },
+  {
+   "text": "Yeah, lady, for sure.",
+   "start": 25115.01075,
+   "end": 25116.279375,
+   "url": "/host-audio/lib/jason/_HIdz1WhoYaHVO_y7zwx2c8aoMlD3jmq.mp3"
+  },
+  {
+   "text": "That's my girl.",
+   "start": 19564.592313,
+   "end": 19565.369563,
+   "url": "/host-audio/lib/jason/Unewk1gd_dLr4PQ2AX3RZnEVHESis5Jw.mp3"
+  },
+  {
+   "text": "Oh, she's quick",
+   "start": 14605.899625,
+   "end": 14606.689875,
+   "url": "/host-audio/lib/jason/kGMEsLvm6dzRXV6BT8VNh5LHHI2pCC9o.mp3"
+  },
+  {
+   "text": "She's good, lady",
+   "start": 17749.093688,
+   "end": 17750.028125,
+   "url": "/host-audio/lib/jason/bFxfgFA3VkdBr5kMfmnb2Bs8beJXVu-V.mp3"
+  },
+  {
+   "text": "Yes, ma'am",
+   "start": 26021.321938,
+   "end": 26022.274,
+   "url": "/host-audio/lib/jason/_VwY7sHw5Tt0zMzDM11ikgM9jasPQ3zq.mp3"
+  },
+  {
+   "text": "Yeah, what she said",
+   "start": 23345.60725,
+   "end": 23346.571188,
+   "url": "/host-audio/lib/jason/6ajBdxUuR5pcDSURvJBxWAd6fNBTjBrT.mp3"
+  },
+  {
+   "text": "She's not wrong",
+   "start": 17763.896437,
+   "end": 17764.8885,
+   "url": "/host-audio/lib/jason/y5mIaGQKiD8Xv46iRasi9LIs0km64SiD.mp3"
+  },
+  {
+   "text": "I think she's got it, but okay",
+   "start": 10062.578812,
+   "end": 10063.765063,
+   "url": "/host-audio/lib/jason/ObgJ5JKxAp7xJdNzqbu3pYT2NUo4EI91.mp3"
+  },
+  {
+   "text": "You're killing it, lady.",
+   "start": 5638.56875,
+   "end": 5640.253062,
+   "url": "/host-audio/lib/jason/hMbBVLX9NhE2zM6pm2pX9oHAhSNdlJlG.mp3"
+  },
+  {
+   "text": "That's my girl Well, that's nice",
+   "start": 19565.880688,
+   "end": 19567.730375,
+   "url": "/host-audio/lib/jason/PU1cpNkOOKVDfoH1pb7fZ6VPk-v0rs18.mp3"
+  },
+  {
+   "text": "Wow, lady You're handling this pretty well",
+   "start": 24357.872438,
+   "end": 24360.120875,
+   "url": "/host-audio/lib/jason/3vLSelfzobBFcHN7SvX9HDxMesmPWFSX.mp3"
+  },
+  {
+   "text": "You girls gotta be killing it.",
+   "start": 26661.573375,
+   "end": 26662.865313,
+   "url": "/host-audio/lib/jason/RzZvIwe3wlban2hQ1RRbbukT1LJX-6Y4.mp3"
+  }
+ ],
+ "wrong:female": [
+  {
+   "text": "Come on, lady, really",
+   "start": 2075.649563,
+   "end": 2077.018562,
+   "url": "/host-audio/lib/jason/JjPiHhU9pTOyibV0OOpD3kRBuPIFKt65.mp3"
+  },
+  {
+   "text": "Yikes, lady",
+   "start": 26035.671312,
+   "end": 26036.425813,
+   "url": "/host-audio/lib/jason/QM7nh8anCcO7wAzVVHa_UGvMeQXxqoj7.mp3"
+  },
+  {
+   "text": "Don't sweat it, lady",
+   "start": 3111.127687,
+   "end": 3111.980312,
+   "url": "/host-audio/lib/jason/QkXboiM2aAbAbR_BqLeoEjWq1cUj1CRe.mp3"
+  },
+  {
+   "text": "Yeah, wrong girl",
+   "start": 25726.530188,
+   "end": 25727.555,
+   "url": "/host-audio/lib/jason/2URX9SNWnQKW66smelcW8q9Woe_hxFmt.mp3"
+  },
+  {
+   "text": "This is not a good look for you, lady",
+   "start": 20585.088437,
+   "end": 20586.648688,
+   "url": "/host-audio/lib/jason/AwljVnE1ndPPW5uReyq3oBGzpFvW_kmA.mp3"
+  },
+  {
+   "text": "Hey, lady. You suck.",
+   "start": 7894.634563,
+   "end": 7896.37525,
+   "url": "/host-audio/lib/jason/2kW8Q1YK05bFc_13WO9dnXp01F7idQCq.mp3"
+  },
+  {
+   "text": "You're just taking this all wrong, lady",
+   "start": 27739.760875,
+   "end": 27741.688562,
+   "url": "/host-audio/lib/jason/tyG5Nldr5PAC_Kf3pXbd9d9Vk7lRPEV2.mp3"
+  },
+  {
+   "text": "It is what it is, lady. You suck",
+   "start": 10603.53625,
+   "end": 10605.48525,
+   "url": "/host-audio/lib/jason/E7rXIbEg2Y5MdmR3chnBcy2DpBnzvXyr.mp3"
+  },
+  {
+   "text": "Ma'am, you are the fucking worst",
+   "start": 12544.953563,
+   "end": 12547.14825,
+   "url": "/host-audio/lib/jason/0jNhG0OeoRz_WH0GkW0qrj6_stFK2Slv.mp3"
+  },
+  {
+   "text": "Sorry, girl",
+   "start": 21040.942875,
+   "end": 21041.723187,
+   "url": "/host-audio/lib/jason/8_7QVzFCApLJBoEqM1rilql21_yAqqag.mp3"
+  },
+  {
+   "text": "Don't flatter yourself, lady",
+   "start": 24573.236375,
+   "end": 24574.427125,
+   "url": "/host-audio/lib/jason/DJjf44bQ43WRgHLIvcDnnIApxQTcvd4n.mp3"
+  },
+  {
+   "text": "Get those eyes checked, lady.",
+   "start": 4523.190625,
+   "end": 4524.482375,
+   "url": "/host-audio/lib/jason/mDLR2vDBzlhuoqsBtWInEmXnz5SrrCKV.mp3"
+  },
+  {
+   "text": "Nice story, lady",
+   "start": 13451.966937,
+   "end": 13453.353,
+   "url": "/host-audio/lib/jason/XtOdUWGtTqEMFQunFsjhja3R7p3oWQYC.mp3"
+  },
+  {
+   "text": "Lady, you're making it worse",
+   "start": 11643.74325,
+   "end": 11645.15075,
+   "url": "/host-audio/lib/jason/ON4RyNESRoE0UanD1qA5so8ZEXHjjZ1M.mp3"
+  },
+  {
+   "text": "I'm not looking good for you, lady",
+   "start": 9687.512563,
+   "end": 9689.088625,
+   "url": "/host-audio/lib/jason/yDOOSfkLbxON8-IOW63qiNE3a3OAfhiy.mp3"
+  }
+ ],
+ "clue_copout:male": [
+  {
+   "text": "Let him handle it",
+   "start": 5373.678625,
+   "end": 5374.364375,
+   "url": "/host-audio/lib/jason/TdbC6L46qHIiBD4LCZwoId6oVTMgRHtE.mp3"
+  },
+  {
+   "text": "My man. Guys, do your thing",
+   "start": 13189.922,
+   "end": 13191.539688,
+   "url": "/host-audio/lib/jason/3cXhU-3w0oDM6Qe2p1JeuPh-27WdwP4c.mp3"
+  }
+ ],
+ "correct:male": [
+  {
+   "text": "My man.",
+   "start": 13192.052563,
+   "end": 13192.5175,
+   "url": "/host-audio/lib/jason/VmTgFyWNIwYXCkz5s8rKhXqbcazCZIgv.mp3"
+  },
+  {
+   "text": "My guy. Doing the grandkids proud",
+   "start": 13183.300312,
+   "end": 13185.519813,
+   "url": "/host-audio/lib/jason/ZEtstTA7vKZQc8PPyL5j8uxpC655tE-K.mp3"
+  },
+  {
+   "text": "That guy rules",
+   "start": 19384.683437,
+   "end": 19385.559313,
+   "url": "/host-audio/lib/jason/Mo4-cwigJQ8tflK3Q0FNFe_ZENiXgCbO.mp3"
+  }
+ ],
+ "wrong:male": [
+  {
+   "text": "This guy was not ready",
+   "start": 20521.17975,
+   "end": 20522.60325,
+   "url": "/host-audio/lib/jason/tmA5EQf7d5Zw63KAEK_xcZQRoPyC6FLh.mp3"
+  },
+  {
+   "text": "Aw, come on, tough guy",
+   "start": 1179.460875,
+   "end": 1180.8975,
+   "url": "/host-audio/lib/jason/ZIT6BZbg5nzOpbHN1T3_snS18g9undjQ.mp3"
+  },
+  {
+   "text": "Poor guy.",
+   "start": 8494.44475,
+   "end": 8495.11525,
+   "url": "/host-audio/lib/jason/eRvYj-OqCksm8UYsPW7IHA0kJX0YU-Lb.mp3"
+  },
+  {
+   "text": "He's toast!",
+   "start": 10921.720375,
+   "end": 10922.416812,
+   "url": "/host-audio/lib/jason/qwCsRbG1HzayxWiC08F0SwR8s8sg6yBa.mp3"
+  },
+  {
+   "text": "Oh hey, tough guy",
+   "start": 14313.390063,
+   "end": 14314.703,
+   "url": "/host-audio/lib/jason/sIjU0gAquB04zc--FMJIp12lqtZCJAuL.mp3"
+  },
+  {
+   "text": "Yep, we lost him. Oof",
+   "start": 26003.991313,
+   "end": 26006.579875,
+   "url": "/host-audio/lib/jason/KsMB8ZHi2F6403NFrVYcyJmoFNOhrGNj.mp3"
   }
  ]
 }

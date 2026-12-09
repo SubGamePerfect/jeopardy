@@ -6,6 +6,7 @@
  *   npx ts-node --transpile-only bin/recorded-host.ts cut --source <lines.mp3> --work <dir>
  *   npx ts-node --transpile-only bin/recorded-host.ts transcribe --work <dir> [--model <ggml.bin>]
  *   TYPESAFE_API_KEY=... npx ts-node --transpile-only bin/recorded-host.ts classify --work <dir>
+ *   TYPESAFE_API_KEY=... npx ts-node --transpile-only bin/recorded-host.ts address --work <dir>
  *   npx ts-node --transpile-only bin/recorded-host.ts report --work <dir>
  *   npx ts-node --transpile-only bin/recorded-host.ts publish --source <lines.mp3> --work <dir> --bucket <HostAudioBucketName>
  *
@@ -20,10 +21,10 @@ import { join } from 'path';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { LIBRARY_PREFIX } from '../lambda/host/audio-store';
 import { Cue } from '../lambda/host/cue-sheet';
-import { HostMoment, RECORDED_HOSTS } from '../lambda/host/hosts';
+import { HostGender, HostMoment, RECORDED_HOSTS } from '../lambda/host/hosts';
 import { JevClient, JevQuestion } from '../lambda/question-bank/jev';
 import {
-  attributeTokens, Batch, Classified, Clip, dedupe, packBatches, parseSilences, pickPerMoment, SEGMENT_RULES, Span,
+  attributeTokens, Batch, Classified, Clip, dedupe, GENDERED_WORDS, packBatches, parseSilences, pickPerMoment, SEGMENT_RULES, Span,
   splitOnSeparators, spokenText, Token, joinFragments,
 } from './recorded-host-lines';
 
@@ -79,6 +80,19 @@ const MAX_BAD = 0.3;
 /** Lines longer than this skip classification. Reactions are held to `REACTION_MAX_S`; the opener and closer may run longer. */
 const CANDIDATE = { maxS: 6, maxWords: 16 } as const;
 const REACTION_MAX_S = 4.5;
+
+/**
+ * Lines that call the player "girl", "lady", "him" and so on only play when the game is fairly sure of that
+ * player's gender (see `decideNameGenders`), as extras on top of the neutral pool. Only moments aimed at one
+ * player get them: the chooser for cop-outs, the answerer for reactions.
+ */
+const GENDERED = { buckets: ['clue_copout', 'correct', 'wrong'], cap: 15, minFit: 0.7 } as const;
+const ADDRESSEES: Record<'anyone' | HostGender, string> = {
+  anyone: 'Says nothing about the listener\'s gender, or only uses casual words like man, dude, bro, buddy or guys ' +
+    'that people say to anyone.',
+  female: 'Speaks to or about the listener as a woman or girl: girl, lady, she, her, ma\'am, sis.',
+  male: 'Speaks to or about the listener as a man or boy: he, him, his, sir, son, my man, big guy.',
+};
 
 function arg(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -232,27 +246,76 @@ async function classify(work: string) {
   console.log(`classified ${Object.keys(verdicts).length} lines`);
 }
 
-function chosen(work: string): Record<string, Clip[]> {
+interface Addressee { to: 'anyone' | HostGender; fit: number }
+
+/** Neutral lines per bucket, plus the gendered extras per bucket. */
+function chosen(work: string): { neutral: Record<string, Clip[]>; gendered: Record<HostGender, Record<string, Clip[]>> } {
   const verdicts = readJson<Record<string, Verdict>>(join(work, 'verdicts.json'));
+  const addressPath = join(work, 'addressees.json');
+  const addressees: Record<string, Addressee> = existsSync(addressPath) ? readJson(addressPath) : {};
   const classified: Classified[] = candidates(work).flatMap(clip => {
     const verdict = verdicts[clip.id];
     const maxS = BUCKETS[verdict?.bucket ?? 'none']?.maxS ?? REACTION_MAX_S;
     return verdict && verdict.bad < MAX_BAD && clip.end - clip.start <= maxS ? [{ clip, moment: verdict.bucket, fit: verdict.fit }] : [];
   });
+  // In player-facing buckets, a gendered-sounding line stays neutral only when Jev leans "anyone".
+  const neutral = classified.filter(item => {
+    if (!(GENDERED.buckets as readonly string[]).includes(item.moment) || !GENDERED_WORDS.test(spokenText(item.clip.text))) return true;
+    const addressee = addressees[item.clip.id];
+    return addressee?.to === 'anyone' && addressee.fit >= 0.5;
+  });
   const caps = Object.fromEntries(Object.entries(BUCKETS).filter(([, value]) => value.cap).map(([bucket, value]) => [bucket, value.cap]));
-  return pickPerMoment(classified, caps, MIN_FIT);
+  const genderCaps = Object.fromEntries(GENDERED.buckets.map(bucket => [bucket, GENDERED.cap]));
+  const forGender = (gender: HostGender) => pickPerMoment(classified.filter(item => {
+    const addressee = addressees[item.clip.id];
+    return addressee?.to === gender && addressee.fit >= GENDERED.minFit;
+  }), genderCaps, MIN_FIT);
+  return { neutral: pickPerMoment(neutral, caps, MIN_FIT), gendered: { female: forGender('female'), male: forGender('male') } };
+}
+
+/** Asks Jev how each gendered-sounding line in a player-facing bucket treats the listener. */
+async function address(work: string) {
+  const key = process.env.TYPESAFE_API_KEY;
+  if (!key) throw new Error('TYPESAFE_API_KEY is not set');
+  const jev = new JevClient(async () => key, { timeoutMs: 20000, attempts: 3 });
+  const verdicts = readJson<Record<string, Verdict>>(join(work, 'verdicts.json'));
+  const path = join(work, 'addressees.json');
+  const addressees: Record<string, Addressee> = existsSync(path) ? readJson(path) : {};
+  const pending = candidates(work).filter(clip => !addressees[clip.id] &&
+    (GENDERED.buckets as readonly string[]).includes(verdicts[clip.id]?.bucket ?? '') && GENDERED_WORDS.test(spokenText(clip.text)));
+  console.log(`${pending.length} lines to check (${Object.keys(addressees).length} cached)`);
+  const state = { context: 'Lines a game show host says to the player who just picked a trivia clue or answered one.' };
+  for (let start = 0; start < pending.length; start += 24) {
+    const group = pending.slice(start, start + 24);
+    const answers = await jev.ask(state, Object.fromEntries(group.map((clip, index) => [`a${index}`, {
+      type: 'choice', criteria: ADDRESSEES,
+      instructions: { question: 'How does this line treat the listener\'s gender?', line: spokenText(clip.text) },
+    } as JevQuestion])), 'recorded-host-address');
+    group.forEach((clip, index) => {
+      const answer = answers[`a${index}`];
+      if (answer?.type === 'choice') addressees[clip.id] = { to: answer.choice as Addressee['to'], fit: answer.probabilities[answer.choice] ?? 0 };
+    });
+  }
+  writeJson(path, addressees);
+  const counts: Record<string, number> = {};
+  for (const item of Object.values(addressees)) counts[item.to] = (counts[item.to] ?? 0) + 1;
+  console.log('addressees', counts);
 }
 
 function report(work: string) {
-  const picks = chosen(work);
-  const lines = Object.entries(picks).map(([bucket, clips]) =>
+  const { neutral, gendered } = chosen(work);
+  const sections: [string, Clip[]][] = [
+    ...Object.entries(neutral),
+    ...Object.entries(gendered).flatMap(([gender, picks]) => Object.entries(picks).map(([bucket, clips]): [string, Clip[]] => [`${bucket}:${gender}`, clips])),
+  ];
+  const lines = sections.map(([bucket, clips]) =>
     `## ${bucket} (${clips.length})\n${clips.map(clip => `- ${spokenText(clip.text)}  _(${(clip.end - clip.start).toFixed(1)}s @${clip.start.toFixed(1)})_`).join('\n')}`);
   writeFileSync(join(work, 'report.md'), lines.join('\n\n') + '\n');
-  for (const [bucket, clips] of Object.entries(picks)) console.log(`${bucket.padEnd(12)} ${clips.length}`);
+  for (const [bucket, clips] of sections) console.log(`${bucket.padEnd(20)} ${clips.length}`);
 }
 
 async function publish(work: string, source: string, bucket: string) {
-  const picks = chosen(work);
+  const { neutral: picks, gendered } = chosen(work);
   const s3 = new S3Client({});
   const encoded = join(work, 'encoded');
   mkdirSync(encoded, { recursive: true });
@@ -287,6 +350,18 @@ async function publish(work: string, source: string, bucket: string) {
       for (const moment of BUCKETS[name].moments) (library[moment] ??= []).push(cue);
     }
   }
+  const genderedLibrary: Partial<Record<HostGender, Partial<Record<HostMoment, Cue[]>>>> = {};
+  for (const [gender, buckets] of Object.entries(gendered) as [HostGender, Record<string, Clip[]>][]) {
+    for (const [name, clips] of Object.entries(buckets)) {
+      if (!clips.length) continue;
+      manifest[`${name}:${gender}`] = [];
+      for (const clip of clips) {
+        const cue = await encode(clip);
+        manifest[`${name}:${gender}`].push({ text: spokenText(clip.text), start: clip.start, end: clip.end, url: cue.url });
+        for (const moment of BUCKETS[name].moments) ((genderedLibrary[gender] ??= {})[moment] ??= []).push(cue);
+      }
+    }
+  }
   const preview = picks.welcome?.[0] ?? picks.correct?.[0];
   if (!preview) throw new Error('No preview line');
 
@@ -296,9 +371,12 @@ async function publish(work: string, source: string, bucket: string) {
  * Audio lives in the host audio bucket under host-audio/lib/<host>/; bin/recorded-host-${HOST}.json lists each line's text.
  */
 import { Cue } from './cue-sheet';
-import { HostMoment } from './hosts';
+import { HostGender, HostMoment } from './hosts';
 
 export const RECORDED_LIBRARY: Record<string, Partial<Record<HostMoment, Cue[]>>> = ${JSON.stringify({ [HOST]: library }, null, 2)};
+
+/** Extra lines for a player whose gender the game is fairly sure of, added to that moment's neutral pool. */
+export const RECORDED_GENDERED: Record<string, Partial<Record<HostGender, Partial<Record<HostMoment, Cue[]>>>>> = ${JSON.stringify({ [HOST]: genderedLibrary }, null, 2)};
 `);
   writeJson(join(root, `bin/recorded-host-${HOST}.json`), manifest);
   writePreview(root, HOST, (await encode(preview)).url);
@@ -322,9 +400,10 @@ async function main() {
   if (stage === 'cut') cut(work, arg('source'));
   else if (stage === 'transcribe') transcribe(work, arg('model', join(homedir(), '.cache/whisper/ggml-large-v3-turbo.bin')));
   else if (stage === 'classify') await classify(work);
+  else if (stage === 'address') await address(work);
   else if (stage === 'report') report(work);
   else if (stage === 'publish') await publish(work, arg('source'), arg('bucket'));
-  else throw new Error('Stage must be cut, transcribe, classify, report or publish');
+  else throw new Error('Stage must be cut, transcribe, classify, address, report or publish');
 }
 
 if (require.main === module) {

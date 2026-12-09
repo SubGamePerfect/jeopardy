@@ -97,3 +97,6 @@ export const LIBRARY_MOMENT_IDS = Object.keys(LIBRARY_MOMENTS) as LibraryMoment[
 
 /** Recorded hosts also have a line that plays instead of reading each clue. */
 export type HostMoment = LibraryMoment | 'clue_copout';
+
+/** A player's likely gender, set only when the game is fairly sure; recorded hosts add matching lines for them. */
+export type HostGender = 'female' | 'male';

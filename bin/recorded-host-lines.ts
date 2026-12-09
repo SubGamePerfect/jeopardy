@@ -186,6 +186,13 @@ export interface Classified {
 /** Lines of at least `words` words are "long"; `share` of each moment's slots is held for the best of them. */
 export const LONG_LINES = { words: 5, share: 0.25 } as const;
 
+/** Words that can tie a line to the listener's gender; only lines with one get the (paid) gender check. */
+export const GENDERED_WORDS = new RegExp('\\b(' + [
+  'girls?', 'lady', 'ladies', 'she', 'she\'s', 'her', 'hers', 'herself', 'woman', 'women', 'ma\'am', 'miss', 'sis', 'sister',
+  'queen', 'princess', 'mama', 'babe', 'baby', 'sweetheart', 'honey', 'he', 'he\'s', 'him', 'his', 'himself', 'man', 'men',
+  'guy', 'boys?', 'dude', 'bro', 'brother', 'buddy', 'sir', 'king', 'son', 'pal', 'fella', 'homie',
+].join('|') + ')\\b', 'i');
+
 const wordCount = (clip: Clip) => spokenText(clip.text).split(' ').filter(Boolean).length;
 
 /**

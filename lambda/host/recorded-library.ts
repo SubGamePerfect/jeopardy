@@ -3,7 +3,7 @@
  * Audio lives in the host audio bucket under host-audio/lib/<host>/; bin/recorded-host-jason.json lists each line's text.
  */
 import { Cue } from './cue-sheet';
-import { HostMoment } from './hosts';
+import { HostGender, HostMoment } from './hosts';
 
 export const RECORDED_LIBRARY: Record<string, Partial<Record<HostMoment, Cue[]>>> = {
   "jason": {
@@ -267,10 +267,6 @@ export const RECORDED_LIBRARY: Record<string, Partial<Record<HostMoment, Cue[]>>
         "ms": 1778
       },
       {
-        "url": "/host-audio/lib/jason/3cXhU-3w0oDM6Qe2p1JeuPh-27WdwP4c.mp3",
-        "ms": 1778
-      },
-      {
         "url": "/host-audio/lib/jason/-mi_9XykwaJ1206dZ5D7WBF8aUWna2zP.mp3",
         "ms": 1850
       },
@@ -449,6 +445,10 @@ export const RECORDED_LIBRARY: Record<string, Partial<Record<HostMoment, Cue[]>>
       {
         "url": "/host-audio/lib/jason/ilmoE_l-CgW5pU_pgIlnPuOm-hIBSSNy.mp3",
         "ms": 764
+      },
+      {
+        "url": "/host-audio/lib/jason/pUZBBL5kZrmsLnzV1jHuUa0S-HqpCyaM.mp3",
+        "ms": 810
       }
     ],
     "pick_generic": [
@@ -3653,5 +3653,519 @@ export const RECORDED_LIBRARY: Record<string, Partial<Record<HostMoment, Cue[]>>
         "ms": 1312
       }
     ]
+  }
+};
+
+/** Extra lines for a player whose gender the game is fairly sure of, added to that moment's neutral pool. */
+export const RECORDED_GENDERED: Record<string, Partial<Record<HostGender, Partial<Record<HostMoment, Cue[]>>>>> = {
+  "jason": {
+    "female": {
+      "clue_copout": [
+        {
+          "url": "/host-audio/lib/jason/NVjwL5oWnr5_Jygy6o-qlnoXJyl0J69c.mp3",
+          "ms": 1158
+        },
+        {
+          "url": "/host-audio/lib/jason/WMLucZJuSrh0GGI_ow-1KAeFH8Xdoujz.mp3",
+          "ms": 1608
+        },
+        {
+          "url": "/host-audio/lib/jason/Y0kMp9toTDUMN7G309Rz5jcuSTbF3aLX.mp3",
+          "ms": 2077
+        }
+      ],
+      "correct_low": [
+        {
+          "url": "/host-audio/lib/jason/fU3XqFPvfarSvti1lQCAHp9roPJVuJcC.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/SybA9unqeo17ca2oi8-Y4As4HPe438Oa.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/KkbUqWUYqfE9Tc1ND_khTAU9Nd9tvvxw.mp3",
+          "ms": 1117
+        },
+        {
+          "url": "/host-audio/lib/jason/_HIdz1WhoYaHVO_y7zwx2c8aoMlD3jmq.mp3",
+          "ms": 1429
+        },
+        {
+          "url": "/host-audio/lib/jason/Unewk1gd_dLr4PQ2AX3RZnEVHESis5Jw.mp3",
+          "ms": 937
+        },
+        {
+          "url": "/host-audio/lib/jason/kGMEsLvm6dzRXV6BT8VNh5LHHI2pCC9o.mp3",
+          "ms": 950
+        },
+        {
+          "url": "/host-audio/lib/jason/bFxfgFA3VkdBr5kMfmnb2Bs8beJXVu-V.mp3",
+          "ms": 1094
+        },
+        {
+          "url": "/host-audio/lib/jason/_VwY7sHw5Tt0zMzDM11ikgM9jasPQ3zq.mp3",
+          "ms": 1112
+        },
+        {
+          "url": "/host-audio/lib/jason/6ajBdxUuR5pcDSURvJBxWAd6fNBTjBrT.mp3",
+          "ms": 1124
+        },
+        {
+          "url": "/host-audio/lib/jason/y5mIaGQKiD8Xv46iRasi9LIs0km64SiD.mp3",
+          "ms": 1152
+        },
+        {
+          "url": "/host-audio/lib/jason/ObgJ5JKxAp7xJdNzqbu3pYT2NUo4EI91.mp3",
+          "ms": 1346
+        },
+        {
+          "url": "/host-audio/lib/jason/hMbBVLX9NhE2zM6pm2pX9oHAhSNdlJlG.mp3",
+          "ms": 1844
+        },
+        {
+          "url": "/host-audio/lib/jason/PU1cpNkOOKVDfoH1pb7fZ6VPk-v0rs18.mp3",
+          "ms": 2010
+        },
+        {
+          "url": "/host-audio/lib/jason/3vLSelfzobBFcHN7SvX9HDxMesmPWFSX.mp3",
+          "ms": 2408
+        },
+        {
+          "url": "/host-audio/lib/jason/RzZvIwe3wlban2hQ1RRbbukT1LJX-6Y4.mp3",
+          "ms": 1452
+        }
+      ],
+      "correct_mid": [
+        {
+          "url": "/host-audio/lib/jason/fU3XqFPvfarSvti1lQCAHp9roPJVuJcC.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/SybA9unqeo17ca2oi8-Y4As4HPe438Oa.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/KkbUqWUYqfE9Tc1ND_khTAU9Nd9tvvxw.mp3",
+          "ms": 1117
+        },
+        {
+          "url": "/host-audio/lib/jason/_HIdz1WhoYaHVO_y7zwx2c8aoMlD3jmq.mp3",
+          "ms": 1429
+        },
+        {
+          "url": "/host-audio/lib/jason/Unewk1gd_dLr4PQ2AX3RZnEVHESis5Jw.mp3",
+          "ms": 937
+        },
+        {
+          "url": "/host-audio/lib/jason/kGMEsLvm6dzRXV6BT8VNh5LHHI2pCC9o.mp3",
+          "ms": 950
+        },
+        {
+          "url": "/host-audio/lib/jason/bFxfgFA3VkdBr5kMfmnb2Bs8beJXVu-V.mp3",
+          "ms": 1094
+        },
+        {
+          "url": "/host-audio/lib/jason/_VwY7sHw5Tt0zMzDM11ikgM9jasPQ3zq.mp3",
+          "ms": 1112
+        },
+        {
+          "url": "/host-audio/lib/jason/6ajBdxUuR5pcDSURvJBxWAd6fNBTjBrT.mp3",
+          "ms": 1124
+        },
+        {
+          "url": "/host-audio/lib/jason/y5mIaGQKiD8Xv46iRasi9LIs0km64SiD.mp3",
+          "ms": 1152
+        },
+        {
+          "url": "/host-audio/lib/jason/ObgJ5JKxAp7xJdNzqbu3pYT2NUo4EI91.mp3",
+          "ms": 1346
+        },
+        {
+          "url": "/host-audio/lib/jason/hMbBVLX9NhE2zM6pm2pX9oHAhSNdlJlG.mp3",
+          "ms": 1844
+        },
+        {
+          "url": "/host-audio/lib/jason/PU1cpNkOOKVDfoH1pb7fZ6VPk-v0rs18.mp3",
+          "ms": 2010
+        },
+        {
+          "url": "/host-audio/lib/jason/3vLSelfzobBFcHN7SvX9HDxMesmPWFSX.mp3",
+          "ms": 2408
+        },
+        {
+          "url": "/host-audio/lib/jason/RzZvIwe3wlban2hQ1RRbbukT1LJX-6Y4.mp3",
+          "ms": 1452
+        }
+      ],
+      "correct_high": [
+        {
+          "url": "/host-audio/lib/jason/fU3XqFPvfarSvti1lQCAHp9roPJVuJcC.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/SybA9unqeo17ca2oi8-Y4As4HPe438Oa.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/KkbUqWUYqfE9Tc1ND_khTAU9Nd9tvvxw.mp3",
+          "ms": 1117
+        },
+        {
+          "url": "/host-audio/lib/jason/_HIdz1WhoYaHVO_y7zwx2c8aoMlD3jmq.mp3",
+          "ms": 1429
+        },
+        {
+          "url": "/host-audio/lib/jason/Unewk1gd_dLr4PQ2AX3RZnEVHESis5Jw.mp3",
+          "ms": 937
+        },
+        {
+          "url": "/host-audio/lib/jason/kGMEsLvm6dzRXV6BT8VNh5LHHI2pCC9o.mp3",
+          "ms": 950
+        },
+        {
+          "url": "/host-audio/lib/jason/bFxfgFA3VkdBr5kMfmnb2Bs8beJXVu-V.mp3",
+          "ms": 1094
+        },
+        {
+          "url": "/host-audio/lib/jason/_VwY7sHw5Tt0zMzDM11ikgM9jasPQ3zq.mp3",
+          "ms": 1112
+        },
+        {
+          "url": "/host-audio/lib/jason/6ajBdxUuR5pcDSURvJBxWAd6fNBTjBrT.mp3",
+          "ms": 1124
+        },
+        {
+          "url": "/host-audio/lib/jason/y5mIaGQKiD8Xv46iRasi9LIs0km64SiD.mp3",
+          "ms": 1152
+        },
+        {
+          "url": "/host-audio/lib/jason/ObgJ5JKxAp7xJdNzqbu3pYT2NUo4EI91.mp3",
+          "ms": 1346
+        },
+        {
+          "url": "/host-audio/lib/jason/hMbBVLX9NhE2zM6pm2pX9oHAhSNdlJlG.mp3",
+          "ms": 1844
+        },
+        {
+          "url": "/host-audio/lib/jason/PU1cpNkOOKVDfoH1pb7fZ6VPk-v0rs18.mp3",
+          "ms": 2010
+        },
+        {
+          "url": "/host-audio/lib/jason/3vLSelfzobBFcHN7SvX9HDxMesmPWFSX.mp3",
+          "ms": 2408
+        },
+        {
+          "url": "/host-audio/lib/jason/RzZvIwe3wlban2hQ1RRbbukT1LJX-6Y4.mp3",
+          "ms": 1452
+        }
+      ],
+      "steal": [
+        {
+          "url": "/host-audio/lib/jason/fU3XqFPvfarSvti1lQCAHp9roPJVuJcC.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/SybA9unqeo17ca2oi8-Y4As4HPe438Oa.mp3",
+          "ms": 844
+        },
+        {
+          "url": "/host-audio/lib/jason/KkbUqWUYqfE9Tc1ND_khTAU9Nd9tvvxw.mp3",
+          "ms": 1117
+        },
+        {
+          "url": "/host-audio/lib/jason/_HIdz1WhoYaHVO_y7zwx2c8aoMlD3jmq.mp3",
+          "ms": 1429
+        },
+        {
+          "url": "/host-audio/lib/jason/Unewk1gd_dLr4PQ2AX3RZnEVHESis5Jw.mp3",
+          "ms": 937
+        },
+        {
+          "url": "/host-audio/lib/jason/kGMEsLvm6dzRXV6BT8VNh5LHHI2pCC9o.mp3",
+          "ms": 950
+        },
+        {
+          "url": "/host-audio/lib/jason/bFxfgFA3VkdBr5kMfmnb2Bs8beJXVu-V.mp3",
+          "ms": 1094
+        },
+        {
+          "url": "/host-audio/lib/jason/_VwY7sHw5Tt0zMzDM11ikgM9jasPQ3zq.mp3",
+          "ms": 1112
+        },
+        {
+          "url": "/host-audio/lib/jason/6ajBdxUuR5pcDSURvJBxWAd6fNBTjBrT.mp3",
+          "ms": 1124
+        },
+        {
+          "url": "/host-audio/lib/jason/y5mIaGQKiD8Xv46iRasi9LIs0km64SiD.mp3",
+          "ms": 1152
+        },
+        {
+          "url": "/host-audio/lib/jason/ObgJ5JKxAp7xJdNzqbu3pYT2NUo4EI91.mp3",
+          "ms": 1346
+        },
+        {
+          "url": "/host-audio/lib/jason/hMbBVLX9NhE2zM6pm2pX9oHAhSNdlJlG.mp3",
+          "ms": 1844
+        },
+        {
+          "url": "/host-audio/lib/jason/PU1cpNkOOKVDfoH1pb7fZ6VPk-v0rs18.mp3",
+          "ms": 2010
+        },
+        {
+          "url": "/host-audio/lib/jason/3vLSelfzobBFcHN7SvX9HDxMesmPWFSX.mp3",
+          "ms": 2408
+        },
+        {
+          "url": "/host-audio/lib/jason/RzZvIwe3wlban2hQ1RRbbukT1LJX-6Y4.mp3",
+          "ms": 1452
+        }
+      ],
+      "wrong_easy": [
+        {
+          "url": "/host-audio/lib/jason/JjPiHhU9pTOyibV0OOpD3kRBuPIFKt65.mp3",
+          "ms": 1529
+        },
+        {
+          "url": "/host-audio/lib/jason/QM7nh8anCcO7wAzVVHa_UGvMeQXxqoj7.mp3",
+          "ms": 915
+        },
+        {
+          "url": "/host-audio/lib/jason/QkXboiM2aAbAbR_BqLeoEjWq1cUj1CRe.mp3",
+          "ms": 1013
+        },
+        {
+          "url": "/host-audio/lib/jason/2URX9SNWnQKW66smelcW8q9Woe_hxFmt.mp3",
+          "ms": 1185
+        },
+        {
+          "url": "/host-audio/lib/jason/AwljVnE1ndPPW5uReyq3oBGzpFvW_kmA.mp3",
+          "ms": 1720
+        },
+        {
+          "url": "/host-audio/lib/jason/2kW8Q1YK05bFc_13WO9dnXp01F7idQCq.mp3",
+          "ms": 1901
+        },
+        {
+          "url": "/host-audio/lib/jason/tyG5Nldr5PAC_Kf3pXbd9d9Vk7lRPEV2.mp3",
+          "ms": 2088
+        },
+        {
+          "url": "/host-audio/lib/jason/E7rXIbEg2Y5MdmR3chnBcy2DpBnzvXyr.mp3",
+          "ms": 2109
+        },
+        {
+          "url": "/host-audio/lib/jason/0jNhG0OeoRz_WH0GkW0qrj6_stFK2Slv.mp3",
+          "ms": 2355
+        },
+        {
+          "url": "/host-audio/lib/jason/8_7QVzFCApLJBoEqM1rilql21_yAqqag.mp3",
+          "ms": 940
+        },
+        {
+          "url": "/host-audio/lib/jason/DJjf44bQ43WRgHLIvcDnnIApxQTcvd4n.mp3",
+          "ms": 1351
+        },
+        {
+          "url": "/host-audio/lib/jason/mDLR2vDBzlhuoqsBtWInEmXnz5SrrCKV.mp3",
+          "ms": 1452
+        },
+        {
+          "url": "/host-audio/lib/jason/XtOdUWGtTqEMFQunFsjhja3R7p3oWQYC.mp3",
+          "ms": 1546
+        },
+        {
+          "url": "/host-audio/lib/jason/ON4RyNESRoE0UanD1qA5so8ZEXHjjZ1M.mp3",
+          "ms": 1568
+        },
+        {
+          "url": "/host-audio/lib/jason/yDOOSfkLbxON8-IOW63qiNE3a3OAfhiy.mp3",
+          "ms": 1736
+        }
+      ],
+      "wrong_resolved": [
+        {
+          "url": "/host-audio/lib/jason/JjPiHhU9pTOyibV0OOpD3kRBuPIFKt65.mp3",
+          "ms": 1529
+        },
+        {
+          "url": "/host-audio/lib/jason/QM7nh8anCcO7wAzVVHa_UGvMeQXxqoj7.mp3",
+          "ms": 915
+        },
+        {
+          "url": "/host-audio/lib/jason/QkXboiM2aAbAbR_BqLeoEjWq1cUj1CRe.mp3",
+          "ms": 1013
+        },
+        {
+          "url": "/host-audio/lib/jason/2URX9SNWnQKW66smelcW8q9Woe_hxFmt.mp3",
+          "ms": 1185
+        },
+        {
+          "url": "/host-audio/lib/jason/AwljVnE1ndPPW5uReyq3oBGzpFvW_kmA.mp3",
+          "ms": 1720
+        },
+        {
+          "url": "/host-audio/lib/jason/2kW8Q1YK05bFc_13WO9dnXp01F7idQCq.mp3",
+          "ms": 1901
+        },
+        {
+          "url": "/host-audio/lib/jason/tyG5Nldr5PAC_Kf3pXbd9d9Vk7lRPEV2.mp3",
+          "ms": 2088
+        },
+        {
+          "url": "/host-audio/lib/jason/E7rXIbEg2Y5MdmR3chnBcy2DpBnzvXyr.mp3",
+          "ms": 2109
+        },
+        {
+          "url": "/host-audio/lib/jason/0jNhG0OeoRz_WH0GkW0qrj6_stFK2Slv.mp3",
+          "ms": 2355
+        },
+        {
+          "url": "/host-audio/lib/jason/8_7QVzFCApLJBoEqM1rilql21_yAqqag.mp3",
+          "ms": 940
+        },
+        {
+          "url": "/host-audio/lib/jason/DJjf44bQ43WRgHLIvcDnnIApxQTcvd4n.mp3",
+          "ms": 1351
+        },
+        {
+          "url": "/host-audio/lib/jason/mDLR2vDBzlhuoqsBtWInEmXnz5SrrCKV.mp3",
+          "ms": 1452
+        },
+        {
+          "url": "/host-audio/lib/jason/XtOdUWGtTqEMFQunFsjhja3R7p3oWQYC.mp3",
+          "ms": 1546
+        },
+        {
+          "url": "/host-audio/lib/jason/ON4RyNESRoE0UanD1qA5so8ZEXHjjZ1M.mp3",
+          "ms": 1568
+        },
+        {
+          "url": "/host-audio/lib/jason/yDOOSfkLbxON8-IOW63qiNE3a3OAfhiy.mp3",
+          "ms": 1736
+        }
+      ]
+    },
+    "male": {
+      "clue_copout": [
+        {
+          "url": "/host-audio/lib/jason/TdbC6L46qHIiBD4LCZwoId6oVTMgRHtE.mp3",
+          "ms": 846
+        },
+        {
+          "url": "/host-audio/lib/jason/3cXhU-3w0oDM6Qe2p1JeuPh-27WdwP4c.mp3",
+          "ms": 1778
+        }
+      ],
+      "correct_low": [
+        {
+          "url": "/host-audio/lib/jason/VmTgFyWNIwYXCkz5s8rKhXqbcazCZIgv.mp3",
+          "ms": 625
+        },
+        {
+          "url": "/host-audio/lib/jason/ZEtstTA7vKZQc8PPyL5j8uxpC655tE-K.mp3",
+          "ms": 2380
+        },
+        {
+          "url": "/host-audio/lib/jason/Mo4-cwigJQ8tflK3Q0FNFe_ZENiXgCbO.mp3",
+          "ms": 1036
+        }
+      ],
+      "correct_mid": [
+        {
+          "url": "/host-audio/lib/jason/VmTgFyWNIwYXCkz5s8rKhXqbcazCZIgv.mp3",
+          "ms": 625
+        },
+        {
+          "url": "/host-audio/lib/jason/ZEtstTA7vKZQc8PPyL5j8uxpC655tE-K.mp3",
+          "ms": 2380
+        },
+        {
+          "url": "/host-audio/lib/jason/Mo4-cwigJQ8tflK3Q0FNFe_ZENiXgCbO.mp3",
+          "ms": 1036
+        }
+      ],
+      "correct_high": [
+        {
+          "url": "/host-audio/lib/jason/VmTgFyWNIwYXCkz5s8rKhXqbcazCZIgv.mp3",
+          "ms": 625
+        },
+        {
+          "url": "/host-audio/lib/jason/ZEtstTA7vKZQc8PPyL5j8uxpC655tE-K.mp3",
+          "ms": 2380
+        },
+        {
+          "url": "/host-audio/lib/jason/Mo4-cwigJQ8tflK3Q0FNFe_ZENiXgCbO.mp3",
+          "ms": 1036
+        }
+      ],
+      "steal": [
+        {
+          "url": "/host-audio/lib/jason/VmTgFyWNIwYXCkz5s8rKhXqbcazCZIgv.mp3",
+          "ms": 625
+        },
+        {
+          "url": "/host-audio/lib/jason/ZEtstTA7vKZQc8PPyL5j8uxpC655tE-K.mp3",
+          "ms": 2380
+        },
+        {
+          "url": "/host-audio/lib/jason/Mo4-cwigJQ8tflK3Q0FNFe_ZENiXgCbO.mp3",
+          "ms": 1036
+        }
+      ],
+      "wrong_easy": [
+        {
+          "url": "/host-audio/lib/jason/tmA5EQf7d5Zw63KAEK_xcZQRoPyC6FLh.mp3",
+          "ms": 1584
+        },
+        {
+          "url": "/host-audio/lib/jason/ZIT6BZbg5nzOpbHN1T3_snS18g9undjQ.mp3",
+          "ms": 1597
+        },
+        {
+          "url": "/host-audio/lib/jason/eRvYj-OqCksm8UYsPW7IHA0kJX0YU-Lb.mp3",
+          "ms": 831
+        },
+        {
+          "url": "/host-audio/lib/jason/qwCsRbG1HzayxWiC08F0SwR8s8sg6yBa.mp3",
+          "ms": 856
+        },
+        {
+          "url": "/host-audio/lib/jason/sIjU0gAquB04zc--FMJIp12lqtZCJAuL.mp3",
+          "ms": 1473
+        },
+        {
+          "url": "/host-audio/lib/jason/KsMB8ZHi2F6403NFrVYcyJmoFNOhrGNj.mp3",
+          "ms": 2749
+        }
+      ],
+      "wrong_resolved": [
+        {
+          "url": "/host-audio/lib/jason/tmA5EQf7d5Zw63KAEK_xcZQRoPyC6FLh.mp3",
+          "ms": 1584
+        },
+        {
+          "url": "/host-audio/lib/jason/ZIT6BZbg5nzOpbHN1T3_snS18g9undjQ.mp3",
+          "ms": 1597
+        },
+        {
+          "url": "/host-audio/lib/jason/eRvYj-OqCksm8UYsPW7IHA0kJX0YU-Lb.mp3",
+          "ms": 831
+        },
+        {
+          "url": "/host-audio/lib/jason/qwCsRbG1HzayxWiC08F0SwR8s8sg6yBa.mp3",
+          "ms": 856
+        },
+        {
+          "url": "/host-audio/lib/jason/sIjU0gAquB04zc--FMJIp12lqtZCJAuL.mp3",
+          "ms": 1473
+        },
+        {
+          "url": "/host-audio/lib/jason/KsMB8ZHi2F6403NFrVYcyJmoFNOhrGNj.mp3",
+          "ms": 2749
+        }
+      ]
+    }
   }
 };

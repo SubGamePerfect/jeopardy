@@ -1,12 +1,12 @@
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { QuickGame } from '../game/quick-game';
-import { decideGoodPuns, decideSpeakableNames } from '../question-bank/decisions';
+import { decideGoodPuns, decideNameGenders, decideSpeakableNames } from '../question-bank/decisions';
 import { DecisionModel } from '../question-bank/jev';
 import { RenderedLine } from './audio-store';
 import { clueKey, Cue, CueSheet, NAME_TEMPLATES, nameLine } from './cue-sheet';
-import { HostPersona, hostPersona, recordedHost } from './hosts';
+import { HostGender, HostPersona, hostPersona, recordedHost } from './hosts';
 import { HOST_LIBRARY } from './library';
-import { RECORDED_LIBRARY } from './recorded-library';
+import { RECORDED_GENDERED, RECORDED_LIBRARY } from './recorded-library';
 import { fallbackIntro, GameScript, ScriptClue } from './script';
 import { clueBody, clueCallout } from './speech-text';
 
@@ -129,11 +129,21 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
     return undefined;
   }
   const hostId = persona?.id ?? recorded!.id;
+  const gendered = recorded ? RECORDED_GENDERED[hostId] : undefined;
+  const genderedNames: CueSheet['names'] = {};
+  if (gendered && Object.keys(gendered).length && deps.jev) {
+    const genders = await decideNameGenders(deps.jev, game.players.map(player => player.name)).catch(error => {
+      console.warn('Name gender check failed; the host will use neutral lines', { error: error instanceof Error ? error.message : error });
+      return new Map<string, HostGender>();
+    });
+    for (const [name, gender] of genders) genderedNames[name] = { gender };
+  }
   const sheet: CueSheet = {
     host: hostId, streamId, status: recorded ? 'ready' : 'preparing',
     ...(recorded ? { recorded: true } : {}),
     library: (recorded ? RECORDED_LIBRARY[hostId] : HOST_LIBRARY[hostId]) ?? {},
-    names: {}, callouts: {}, clues: {}, puns: {}, reveals: {}, characters: 0,
+    ...(gendered && Object.keys(genderedNames).length ? { gendered } : {}),
+    names: genderedNames, callouts: {}, clues: {}, puns: {}, reveals: {}, characters: 0,
   };
   try {
     await deps.ddb.send(new PutCommand({
@@ -147,7 +157,7 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
     throw error;
   }
   if (!persona) {
-    console.log(JSON.stringify({ type: 'host_prepared', roomCode, host: hostId, recorded: true, characters: 0 }));
+    console.log(JSON.stringify({ type: 'host_prepared', roomCode, host: hostId, recorded: true, characters: 0, gendered: Object.keys(genderedNames).length }));
     return sheet;
   }
   const remaining = deps.monthlyCharacterLimit - await monthlyUsage(deps);

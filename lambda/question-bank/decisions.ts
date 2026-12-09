@@ -1,5 +1,5 @@
 import type { SeedProfile } from './bedrock';
-import { DecisionModel, JevQuestion, noul } from './jev';
+import { DecisionModel, JevError, JevQuestion, noul } from './jev';
 
 /**
  * Every question sent to Jev and every rule that turns its answers into a decision.
@@ -155,6 +155,15 @@ const QUESTIONS = {
     criteria: {
       true: 'Hearing `name` spoken, a listener would hear a crude joke phrase, the way prank names are built to sound.',
       false: '`name` just sounds like the name or nickname it is.',
+    },
+  }),
+  nameGender: (name: string): JevQuestion => ({
+    type: 'choice',
+    instructions: { question: 'Is the person who typed `name` as their player name a woman or a man?', name },
+    criteria: {
+      female: '`name` is a name or nickname almost always used by women or girls, such as Jessica, Katie or Queen B.',
+      male: '`name` is a name or nickname almost always used by men or boys, such as Michael, Jake or Big Dave.',
+      unclear: '`name` is used by both (Sam, Alex, Jordan), is initials, a word, a joke or a handle, or doesn\'t say.',
     },
   }),
   punWordplay: (pun: PunCandidate): JevQuestion => ({
@@ -331,6 +340,31 @@ export async function decideSpeakableNames(jev: DecisionModel, names: readonly s
   ]));
   const answers = await jev.ask(state, questions, 'host-names', timeoutMs);
   return new Set(unique.filter((_, index) => noul(answers, `p${index}`) < NO && noul(answers, `s${index}`) < NO));
+}
+
+/** A gender is only assumed when Jev is this sure; anything less keeps the player on neutral lines. */
+export const NAME_GENDER_MIN = 0.85;
+
+/**
+ * Player name → likely gender, for names where Jev is clearly sure. Unisex names, handles and jokes are
+ * left out, so those players only ever hear neutral lines.
+ */
+export async function decideNameGenders(
+  jev: DecisionModel, names: readonly string[], timeoutMs?: number,
+): Promise<Map<string, 'female' | 'male'>> {
+  const unique = [...new Set(names)].slice(0, 12);
+  if (!unique.length) return new Map();
+  const state = { context: 'Player names typed into a party trivia game.' };
+  const answers = await jev.ask(state, Object.fromEntries(unique.map((name, index) =>
+    [`g${index}`, QUESTIONS.nameGender(name.slice(0, 32))])), 'host-name-gender', timeoutMs);
+  const genders = new Map<string, 'female' | 'male'>();
+  unique.forEach((name, index) => {
+    const answer = answers[`g${index}`];
+    if (answer?.type !== 'choice') throw new JevError(`No choice answer for g${index}`);
+    const choice = answer.choice;
+    if ((choice === 'female' || choice === 'male') && (answer.probabilities[choice] ?? 0) >= NAME_GENDER_MIN) genders.set(name, choice);
+  });
+  return genders;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchHostReveal, fetchHostSheet } from "@/lib/quickGame";
-import { clueCue, finalMoment, hostEvents, pickCue, resultMoment, validSheet } from "@/lib/hostCues";
+import { clueCue, finalMoment, hostEvents, momentCues, pickCue, resultMoment, validSheet } from "@/lib/hostCues";
 import type { Cue, HostSheet, HostSnapshot } from "@/lib/hostCues";
 import type { QuickCredentials, QuickInterlude, QuickState } from "./useQuickGame";
 
@@ -195,7 +195,8 @@ export function useHostVoice(
         stealSeen.current = false;
         setOpeningPending(false);
         const key = event.key;
-        const clue = clueCue(current, key, heard.current);
+        const chooser = game.players.find(player => player.id === game.chooserId)?.name;
+        const clue = clueCue(current, key, heard.current, Math.random, chooser);
         const callout = current?.callouts?.[key];
         const wait = (opensAtRef.current ?? 0) - Date.now();
         if (wait > 0) {
@@ -228,7 +229,7 @@ export function useHostVoice(
         const key = lastKey.current;
         const stolen = stealSeen.current && interlude.outcome === "correct";
         const pun = interlude.outcome === "correct" && key ? current?.puns[key] : undefined;
-        const reaction = pun ?? pickCue(library[resultMoment(interlude, maxValue, stolen)], heard.current);
+        const reaction = pun ?? pickCue(momentCues(current, resultMoment(interlude, maxValue, stolen), interlude.playerName), heard.current);
         const finalResult = interlude.next === "end";
         // Recorded hosts react but never say the answer; the TV shows it.
         const speaksAnswer = interlude.outcome !== "correct" && interlude.next !== "steal" && !!key && !current?.recorded;
