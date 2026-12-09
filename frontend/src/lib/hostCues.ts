@@ -8,6 +8,8 @@ export interface HostSheet {
   host: string;
   streamId: string;
   status: "preparing" | "ready";
+  /** A recorded host: plays a `clue_copout` line instead of reading each clue, and never speaks answers. */
+  recorded?: boolean;
   library: Record<string, Cue[]>;
   intro?: Cue;
   names: Record<string, { pick?: Cue[]; winner?: Cue }>;
@@ -61,6 +63,7 @@ export function validSheet(value: unknown): value is HostSheet {
   const sheet = value as Record<string, unknown>;
   return typeof sheet.host === "string" && typeof sheet.streamId === "string" &&
     (sheet.status === "preparing" || sheet.status === "ready") &&
+    (sheet.recorded === undefined || typeof sheet.recorded === "boolean") &&
     (sheet.intro === undefined || cue(sheet.intro)) &&
     cueMap(sheet.library, item => Array.isArray(item) && item.every(cue)) &&
     cueMap(sheet.names, item => !!item && typeof item === "object" &&
@@ -109,4 +112,10 @@ export function pickCue(cues: Cue[] | undefined, heard: ReadonlySet<string>, ran
   const fresh = cues.filter(item => !heard.has(item.url));
   const pool = fresh.length ? fresh : cues;
   return pool[Math.floor(random() * pool.length)];
+}
+
+/** What plays as a clue appears: the host reading it, or a recorded host's cop-out (unheard ones first). */
+export function clueCue(sheet: HostSheet | null, key: string, heard: ReadonlySet<string>, random = Math.random): Cue | undefined {
+  if (!sheet) return undefined;
+  return sheet.clues[key] ?? (sheet.recorded ? pickCue(sheet.library.clue_copout, heard, random) : undefined);
 }

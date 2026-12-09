@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchHostReveal, fetchHostSheet } from "@/lib/quickGame";
-import { finalMoment, hostEvents, pickCue, resultMoment, validSheet } from "@/lib/hostCues";
+import { clueCue, finalMoment, hostEvents, pickCue, resultMoment, validSheet } from "@/lib/hostCues";
 import type { Cue, HostSheet, HostSnapshot } from "@/lib/hostCues";
 import type { QuickCredentials, QuickInterlude, QuickState } from "./useQuickGame";
 
@@ -195,7 +195,7 @@ export function useHostVoice(
         stealSeen.current = false;
         setOpeningPending(false);
         const key = event.key;
-        const clue = current?.clues[key];
+        const clue = clueCue(current, key, heard.current);
         const callout = current?.callouts?.[key];
         const wait = (opensAtRef.current ?? 0) - Date.now();
         if (wait > 0) {
@@ -230,11 +230,12 @@ export function useHostVoice(
         const pun = interlude.outcome === "correct" && key ? current?.puns[key] : undefined;
         const reaction = pun ?? pickCue(library[resultMoment(interlude, maxValue, stolen)], heard.current);
         const finalResult = interlude.next === "end";
-        const reveal = interlude.outcome !== "correct" && interlude.next !== "steal" && key
-          ? current?.reveals[key] : undefined;
+        // Recorded hosts react but never say the answer; the TV shows it.
+        const speaksAnswer = interlude.outcome !== "correct" && interlude.next !== "steal" && !!key && !current?.recorded;
+        const reveal = speaksAnswer && key ? current?.reveals[key] : undefined;
         const fetchReveal = () => {
           if (reveal) return Promise.resolve(reveal);
-          if (interlude.outcome === "correct" || interlude.next === "steal" || !key) return Promise.resolve(undefined);
+          if (!speaksAnswer || !key) return Promise.resolve(undefined);
           const [slug, value] = [key.slice(0, key.lastIndexOf(":")), Number(key.slice(key.lastIndexOf(":") + 1))];
           return fetchHostReveal(credentials, slug, value);
         };
@@ -261,7 +262,7 @@ export function useHostVoice(
           else say([reaction], true, 1, playReveal);
         } else {
           say([reaction], true);
-          if (interlude.outcome !== "correct" && interlude.next !== "steal" && key) {
+          if (speaksAnswer) {
             void fetchReveal()
               .then(cue => { if (cue && typeof cue === "object" && "url" in cue) say([cue as Cue]); })
               .catch(() => undefined);

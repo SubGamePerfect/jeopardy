@@ -1,4 +1,4 @@
-import { LibraryMoment } from './hosts';
+import { HostMoment } from './hosts';
 import { plainSpeech } from './speech-text';
 
 /** One playable clip: site-relative URL and its length, so the TV can schedule around it. */
@@ -16,7 +16,9 @@ export interface CueSheet {
   /** Matches the session's event stream, so a sheet from an earlier game in the same room is ignored. */
   streamId: string;
   status: 'preparing' | 'ready';
-  library: Partial<Record<LibraryMoment, Cue[]>>;
+  /** A recorded host: library lines only, a cop-out in place of each clue, and no spoken answers. */
+  recorded?: boolean;
+  library: Partial<Record<HostMoment, Cue[]>>;
   intro?: Cue;
   /** Player name → name-specific lines; missing names fall back to library lines. */
   names: Record<string, { pick?: Cue[]; winner?: Cue }>;

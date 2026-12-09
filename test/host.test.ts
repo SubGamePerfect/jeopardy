@@ -14,7 +14,7 @@ import { parseScript } from '../lambda/host/script';
 import { shapeLine } from '../lambda/host/speech-text';
 import type { HostSnapshot } from '../frontend/src/lib/hostCues.js' with { 'resolution-mode': 'import' };
 
-const { finalMoment, hostEvents, resultMoment }: typeof import('../frontend/src/lib/hostCues.js', {
+const { clueCue, finalMoment, hostEvents, resultMoment }: typeof import('../frontend/src/lib/hostCues.js', {
   with: { 'resolution-mode': 'import' }
 }) = require('../frontend/src/lib/hostCues');
 
@@ -66,6 +66,7 @@ describe('host settings and pacing', () => {
 
   test('accepts known hosts and "none", rejects anything else', () => {
     expect(parseQuickSettings({ ...settings, host: 'chris' }).host).toBe('chris');
+    expect(parseQuickSettings({ ...settings, host: 'jason' }).host).toBe('jason');
     expect(parseQuickSettings({ ...settings, host: 'none' }).host).toBe('none');
     expect(() => parseQuickSettings({ ...settings, host: 'toString' })).toThrow();
   });
@@ -107,6 +108,18 @@ describe('host settings and pacing', () => {
     expect(opened.deadline).toBe(11_000 + hostClueTiming(selected.game).readMs + timing.buzzMs);
     expect(openQuickBuzzer(opened, 'history', 200, 11_500, timing)).toBeNull();
     expect(transitionQuickSession('ABCD', opened, { type: 'buzz', playerId: 'p1' }, 11_000, timing, () => 0)
+      .session.game.buzzedPlayerId).toBe('p1');
+  });
+
+  test('a recorded host never holds buzzing and only waits for a short welcome', () => {
+    const timing = { chooseMs: 20_000, buzzMs: 30_000, answerMs: 40_000 };
+    const paced = withHostPacing(startQuickSession('ABCD', game(), 0, timing).session, 0, timing, false);
+    expect(paced.deadline).toBe(HOST_PACING.recordedIntroMs + timing.chooseMs);
+    const selected = transitionQuickSession('ABCD', paced,
+      { type: 'select', playerId: 'p0', categorySlug: 'history', value: 200 }, 10_000, timing, () => 0).session;
+    expect(selected.buzzOpensAt).toBeUndefined();
+    expect(selected.deadline).toBe(10_000 + timing.buzzMs);
+    expect(transitionQuickSession('ABCD', selected, { type: 'buzz', playerId: 'p1' }, 10_000, timing, () => 0)
       .session.game.buzzedPlayerId).toBe('p1');
   });
 
@@ -194,6 +207,15 @@ describe('host preparation', () => {
     expect(silent.render).not.toHaveBeenCalled();
   });
 
+  test('a recorded host is ready at once and never writes a script or renders speech', async () => {
+    const writeScript = jest.fn();
+    const { value, render } = deps({ ...room, quickSettings: { host: 'jason' } }, 0, { writeScript });
+    const sheet = await prepareHost(value, 'ABCD');
+    expect(sheet).toMatchObject({ host: 'jason', status: 'ready', recorded: true, clues: {}, characters: 0 });
+    expect(render).not.toHaveBeenCalled();
+    expect(writeScript).not.toHaveBeenCalled();
+  });
+
   test('renders nothing once the monthly budget is spent', async () => {
     const { value, render } = deps(room, 75_000);
     expect((await prepareHost(value, 'ABCD'))?.status).toBe('ready');
@@ -252,5 +274,18 @@ describe('TV host cues', () => {
     expect(finalMoment([5000, 4600], 1000)).toBe('final_close');
     expect(finalMoment([9000, 1000], 1000)).toBe('final_blowout');
     expect(finalMoment([9000], 1000)).toBeNull();
+  });
+
+  test('a recorded host plays an unheard cop-out instead of reading the clue', () => {
+    const cue = (url: string) => ({ url, ms: 800 });
+    const sheet = {
+      host: 'jason', streamId: 's1', status: 'ready' as const, recorded: true,
+      library: { clue_copout: [cue('a'), cue('b')] }, names: {}, callouts: {}, clues: {}, puns: {}, reveals: {},
+    };
+    expect(clueCue(sheet, 'history:200', new Set(['a']), () => 0)?.url).toBe('b');
+    expect(clueCue(sheet, 'history:200', new Set(['a', 'b']), () => 0)?.url).toBe('a');
+    const voiced = { ...sheet, recorded: undefined, clues: { 'history:200': cue('read') } };
+    expect(clueCue(voiced, 'history:200', new Set())?.url).toBe('read');
+    expect(clueCue({ ...voiced, clues: {} }, 'history:200', new Set())).toBeUndefined();
   });
 });

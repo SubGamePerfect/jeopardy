@@ -1,6 +1,6 @@
 import { HOST_PREVIEWS } from "./hostPreviews";
 
-/** Must match HOSTS in lambda/host/hosts.ts; previews are rendered by bin/host-library.ts. */
+/** Must match HOSTS and RECORDED_HOSTS in lambda/host/hosts.ts; previews come from bin/host-library.ts and bin/recorded-host.ts. */
 export interface HostOption {
   id: string;
   name: string;
@@ -16,6 +16,12 @@ export const HOST_OPTIONS: HostOption[] = [
     name: "Chris",
     blurb: "Dry, sarcastic, and unimpressed by easy misses. Roasts wrong answers, hypes big wins.",
     preview: HOST_PREVIEWS.chris,
+  },
+  {
+    id: "jason",
+    name: "Jason",
+    blurb: "Dry, monotone, and extremely brief. Won't read your clues. \"Yeah, okay.\"",
+    preview: HOST_PREVIEWS.jason,
   },
 ];
 

@@ -4,8 +4,9 @@ import { decideGoodPuns, decideSpeakableNames } from '../question-bank/decisions
 import { DecisionModel } from '../question-bank/jev';
 import { RenderedLine } from './audio-store';
 import { clueKey, Cue, CueSheet, NAME_TEMPLATES, nameLine } from './cue-sheet';
-import { HostPersona, hostPersona } from './hosts';
+import { HostPersona, hostPersona, recordedHost } from './hosts';
 import { HOST_LIBRARY } from './library';
+import { RECORDED_LIBRARY } from './recorded-library';
 import { fallbackIntro, GameScript, ScriptClue } from './script';
 import { clueBody, clueCallout } from './speech-text';
 
@@ -119,14 +120,19 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
   const room = (await deps.ddb.send(new GetCommand({
     TableName: deps.table, Key: { PK: `ROOM#${roomCode}`, SK: 'META' }, ConsistentRead: true,
   }))).Item;
-  const persona = hostPersona(room?.quickSettings?.host);
+  const choice = room?.quickSettings?.host;
+  const persona = hostPersona(choice);
+  const recorded = recordedHost(choice);
   const game = room?.quickSession?.game as QuickGame | undefined;
   const streamId = room?.quickSession?.eventStreamId;
-  if (!room || room.mode !== 'quick' || room.status !== 'active' || !persona || !game || typeof streamId !== 'string') {
+  if (!room || room.mode !== 'quick' || room.status !== 'active' || !(persona || recorded) || !game || typeof streamId !== 'string') {
     return undefined;
   }
+  const hostId = persona?.id ?? recorded!.id;
   const sheet: CueSheet = {
-    host: persona.id, streamId, status: 'preparing', library: HOST_LIBRARY[persona.id] ?? {},
+    host: hostId, streamId, status: recorded ? 'ready' : 'preparing',
+    ...(recorded ? { recorded: true } : {}),
+    library: (recorded ? RECORDED_LIBRARY[hostId] : HOST_LIBRARY[hostId]) ?? {},
     names: {}, callouts: {}, clues: {}, puns: {}, reveals: {}, characters: 0,
   };
   try {
@@ -139,6 +145,10 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
   } catch (error) {
     if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
     throw error;
+  }
+  if (!persona) {
+    console.log(JSON.stringify({ type: 'host_prepared', roomCode, host: hostId, recorded: true, characters: 0 }));
+    return sheet;
   }
   const remaining = deps.monthlyCharacterLimit - await monthlyUsage(deps);
   const budget = Math.min(HOST_LIMITS.roomCharacters, remaining);

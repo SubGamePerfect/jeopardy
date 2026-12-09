@@ -41,12 +41,36 @@ export const CALLOUT_VOICE = { playbackRate: 1.25, msPerCharacter: 64 } as const
 export type HostChoice = string;
 export const NO_HOST = 'none';
 
-export function isHostChoice(value: unknown): value is HostChoice {
-  return value === NO_HOST || (typeof value === 'string' && Object.prototype.hasOwnProperty.call(HOSTS, value));
+/**
+ * A host voiced by pre-recorded lines instead of text-to-speech. It never reads clues, names or answers:
+ * a cop-out line plays as each clue appears (buzzing opens right away) and reactions come from its library.
+ */
+export interface RecordedHost {
+  id: string;
+  name: string;
+  blurb: string;
 }
 
+export const RECORDED_HOSTS: Record<string, RecordedHost> = {
+  jason: {
+    id: 'jason',
+    name: 'Jason',
+    blurb: 'Dry, monotone, and extremely brief. Won\'t read your clues. "Yeah, okay."',
+  },
+};
+
+export function isHostChoice(value: unknown): value is HostChoice {
+  return value === NO_HOST || (typeof value === 'string' &&
+    (Object.prototype.hasOwnProperty.call(HOSTS, value) || Object.prototype.hasOwnProperty.call(RECORDED_HOSTS, value)));
+}
+
+/** The text-to-speech persona for a choice; undefined for no host and for recorded hosts. */
 export function hostPersona(choice: HostChoice | undefined): HostPersona | undefined {
-  return choice && choice !== NO_HOST ? HOSTS[choice] : undefined;
+  return choice && choice !== NO_HOST && Object.prototype.hasOwnProperty.call(HOSTS, choice) ? HOSTS[choice] : undefined;
+}
+
+export function recordedHost(choice: HostChoice | undefined): RecordedHost | undefined {
+  return choice && Object.prototype.hasOwnProperty.call(RECORDED_HOSTS, choice) ? RECORDED_HOSTS[choice] : undefined;
 }
 
 /**
@@ -70,3 +94,6 @@ export const LIBRARY_MOMENTS = {
 
 export type LibraryMoment = keyof typeof LIBRARY_MOMENTS;
 export const LIBRARY_MOMENT_IDS = Object.keys(LIBRARY_MOMENTS) as LibraryMoment[];
+
+/** Recorded hosts also have a line that plays instead of reading each clue. */
+export type HostMoment = LibraryMoment | 'clue_copout';
