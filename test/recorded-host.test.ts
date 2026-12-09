@@ -53,4 +53,11 @@ describe('cutting a voice-line compilation', () => {
     expect(picked.correct.map(item => item.id)).toEqual([1, 0]);
     expect(picked.wrong.map(item => item.id)).toEqual([3]);
   });
+
+  test('a share of each moment goes to long lines, which brevity would otherwise crowd out', () => {
+    const short = [0, 1, 2, 3].map(id => ({ clip: clip(id, 'Nope.', 0, 0.4), moment: 'wrong', fit: 0.9 }));
+    const long = [4, 5].map(id => ({ clip: clip(id, 'Do you have any idea how dumb you look', 0, 2), moment: 'wrong', fit: 0.8 }));
+    const picked = pickPerMoment([...short, ...long], { wrong: 4 }, 0.55, { words: 5, share: 0.25 });
+    expect(picked.wrong.map(item => item.id)).toEqual([0, 1, 2, 4]);
+  });
 });

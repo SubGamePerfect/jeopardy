@@ -1,6 +1,18 @@
 {
  "welcome": [
   {
+   "text": "We ready?",
+   "start": 22031.55275,
+   "end": 22032.021375,
+   "url": "/host-audio/lib/jason/UTsxkPHk9oMUvKwVso746tOYsgb7rA5y.mp3"
+  },
+  {
+   "text": "Welcome",
+   "start": 22137.445188,
+   "end": 22137.917187,
+   "url": "/host-audio/lib/jason/QYfZF_qlOT1X16vNQLNIn2ZhfqnS9jpP.mp3"
+  },
+  {
    "text": "Here we go.",
    "start": 5769.347625,
    "end": 5769.915437,
@@ -35,6 +47,12 @@
    "start": 15690.335312,
    "end": 15691.4075,
    "url": "/host-audio/lib/jason/dm4fe9PpL5l6bu0SzFtpmTYciayzGZlt.mp3"
+  },
+  {
+   "text": "And welcome to the party",
+   "start": 22150.171688,
+   "end": 22151.291,
+   "url": "/host-audio/lib/jason/aLUtrys9o5qp1ZNdwe1NIzdJWH0ULjgA.mp3"
   },
   {
    "text": "And here we go",
@@ -79,6 +97,18 @@
    "url": "/host-audio/lib/jason/zwqqMTxahyronrs3Fh2dQrDaQtd3fKXa.mp3"
   },
   {
+   "text": "Sup, guys?",
+   "start": 18951.184938,
+   "end": 18951.735,
+   "url": "/host-audio/lib/jason/umKf2nEHZtGJ5ORrBrZgezbxWBNKhNtv.mp3"
+  },
+  {
+   "text": "We doing this?",
+   "start": 21712.376625,
+   "end": 21712.976687,
+   "url": "/host-audio/lib/jason/gKJ5ZAUL4GGV7KM7kpX2GI67bIgBd7hz.mp3"
+  },
+  {
    "text": "Hey everyone",
    "start": 7857.325188,
    "end": 7857.959313,
@@ -91,22 +121,28 @@
    "url": "/host-audio/lib/jason/V7CxIwD30Zo1gGPoAz3XD3imW4q1bMhK.mp3"
   },
   {
-   "text": "Morning, guys.",
-   "start": 13017.41775,
-   "end": 13018.07425,
-   "url": "/host-audio/lib/jason/eHEsYmUhoM4xa7dshGKRqbqlSq1ysqHh.mp3"
-  },
-  {
    "text": "Hey folks",
    "start": 7862.400125,
    "end": 7863.134313,
    "url": "/host-audio/lib/jason/AXSPU7XsJkyiWI7RJdEZ-gUD03pfYuUR.mp3"
   },
   {
+   "text": "What's up, guys",
+   "start": 23427.2015,
+   "end": 23427.93825,
+   "url": "/host-audio/lib/jason/JnWTtacRViJm3uv7chz-ViSaQjAKxQv8.mp3"
+  },
+  {
    "text": "Alright, get ready",
    "start": 423.017812,
    "end": 423.773375,
    "url": "/host-audio/lib/jason/Pt0HN6vWxS6pqvA9s63rkQ3SleuTpBvJ.mp3"
+  },
+  {
+   "text": "Sup, folks",
+   "start": 18946.742063,
+   "end": 18947.514875,
+   "url": "/host-audio/lib/jason/vU6PpAwpH1zUviZWKt1VwESx3my7CFuc.mp3"
   },
   {
    "text": "Ready to go?",
@@ -121,46 +157,10 @@
    "url": "/host-audio/lib/jason/P1qm-CJn73ETaP4C0kwSV5czSj6qdR5a.mp3"
   },
   {
-   "text": "Alright, let's hit it.",
-   "start": 581.653688,
-   "end": 582.523563,
-   "url": "/host-audio/lib/jason/kPA2WqRCcFqgwIW1AlDjGo5jLqUT1ESz.mp3"
-  },
-  {
-   "text": "Alright, let's go.",
-   "start": 566.099,
-   "end": 566.996188,
-   "url": "/host-audio/lib/jason/03CDS7-cqjGINdRR_6nj-c4NsJdisghO.mp3"
-  },
-  {
-   "text": "Hey, we doing this?",
-   "start": 7334.932125,
-   "end": 7335.835313,
-   "url": "/host-audio/lib/jason/nsy3mgEIzRN32bBvwJPJRrdbieAJBFhE.mp3"
-  },
-  {
-   "text": "Okay, ready",
-   "start": 16134.6205,
-   "end": 16135.56375,
-   "url": "/host-audio/lib/jason/R8D6l0P5IctNA0H9mSPt82OmoNM_-oU7.mp3"
-  },
-  {
-   "text": "How's everybody doing",
-   "start": 8369.33025,
-   "end": 8370.286062,
-   "url": "/host-audio/lib/jason/6hwkMcc7M4fFUkdPlQgvkimWu8gzj5KN.mp3"
-  },
-  {
-   "text": "Here we fucking go",
-   "start": 5758.456187,
-   "end": 5759.479812,
-   "url": "/host-audio/lib/jason/aZvnSR6BeCLR1WwZqaPDLGGm234dv-lL.mp3"
-  },
-  {
-   "text": "Alright, then. Let's go",
-   "start": 783.15975,
-   "end": 784.203875,
-   "url": "/host-audio/lib/jason/Laf49iI4ldx-m-XTdM0fQJd-cJF8LKW6.mp3"
+   "text": "You guys look ready to rock.",
+   "start": 26925.206625,
+   "end": 26926.243562,
+   "url": "/host-audio/lib/jason/C_nyYAMjUVdxDhgP6jVMmfygGlEqQCgo.mp3"
   },
   {
    "text": "Hope you're ready to party",
@@ -169,16 +169,16 @@
    "url": "/host-audio/lib/jason/AfrgqytVBzB2o8vmww2owhUCCgcvceZf.mp3"
   },
   {
-   "text": "Let's do this already",
-   "start": 11797.398312,
-   "end": 11798.474688,
-   "url": "/host-audio/lib/jason/66xw2q6OJaNtTndgxedTvzSKPNJNc5oM.mp3"
+   "text": "You guys gonna tear it up tonight?",
+   "start": 26905.488063,
+   "end": 26906.6005,
+   "url": "/host-audio/lib/jason/DPjy1b0XtcskKPIB_74VFsjQWzN25tKk.mp3"
   },
   {
-   "text": "How's it going, guys?",
-   "start": 8384.012188,
-   "end": 8385.094188,
-   "url": "/host-audio/lib/jason/SMOSxyoWm6CRVkQ6n5hnldkphH3SUB3l.mp3"
+   "text": "Hey, guys. How we feeling",
+   "start": 7876.038438,
+   "end": 7877.197313,
+   "url": "/host-audio/lib/jason/yK8pkWI3FlObU3ETyP5xAgSjXkzl6j6W.mp3"
   }
  ],
  "clue_copout": [
@@ -189,10 +189,40 @@
    "url": "/host-audio/lib/jason/2zS4wKbdeim51a99xSWbkZQ497Doo6HY.mp3"
   },
   {
+   "text": "You got this?",
+   "start": 26842.10625,
+   "end": 26842.7395,
+   "url": "/host-audio/lib/jason/TpUOGadvexOs3GZRG3bKKV_4tFDH2Qkr.mp3"
+  },
+  {
+   "text": "Your call",
+   "start": 28582.364125,
+   "end": 28583.080813,
+   "url": "/host-audio/lib/jason/lV-dSlucq2hdn1rRftcfVjvKtwq8eRCl.mp3"
+  },
+  {
+   "text": "You got this, bro",
+   "start": 26845.03525,
+   "end": 26845.81125,
+   "url": "/host-audio/lib/jason/0qvlx4LcOfn7OMNf5CQhL5ckxD84QVpw.mp3"
+  },
+  {
    "text": "I'll leave you to it.",
    "start": 15582.55825,
    "end": 15583.366562,
    "url": "/host-audio/lib/jason/v96qLOT7cXX3GliLXZfURvj6I-l2ObvY.mp3"
+  },
+  {
+   "text": "Whatever you want.",
+   "start": 23604.533062,
+   "end": 23605.39775,
+   "url": "/host-audio/lib/jason/djnvudb0Ljn98BBEVtLSqYoTZKARm9hK.mp3"
+  },
+  {
+   "text": "Suit yourself",
+   "start": 18911.746312,
+   "end": 18912.686063,
+   "url": "/host-audio/lib/jason/z-jLR3vsO8GEzZRa54Zn_Ag7DQjSdMAG.mp3"
   },
   {
    "text": "Guess I'll leave you to it",
@@ -217,12 +247,6 @@
    "start": 4101.929813,
    "end": 4103.166125,
    "url": "/host-audio/lib/jason/9oxaPy_JdoaNFg7tQ1qEmX0-UquVgSCB.mp3"
-  },
-  {
-   "text": "I'll let you handle these two",
-   "start": 9364.370688,
-   "end": 9365.771625,
-   "url": "/host-audio/lib/jason/XiOl0iONyjFeZC8bywzatqXqBvdABe2d.mp3"
   },
   {
    "text": "Alright, up to you then",
@@ -255,6 +279,12 @@
    "url": "/host-audio/lib/jason/BYHY-8n2k5jk_g2aImhke8q9KAlpPcYJ.mp3"
   },
   {
+   "text": "Think I'm gonna go. You got this, right",
+   "start": 20410.765563,
+   "end": 20412.40425,
+   "url": "/host-audio/lib/jason/J27-jfKn7B_FQsla5LD0_1t2PerBnJYD.mp3"
+  },
+  {
    "text": "Alright, I'm going to sit this one out",
    "start": 510.053625,
    "end": 511.701563,
@@ -273,22 +303,16 @@
    "url": "/host-audio/lib/jason/lekK-p5oIrC7k3i6Zdc-nV2QtJZiARPl.mp3"
   },
   {
-   "text": "I won't.",
-   "start": 10349.262625,
-   "end": 10349.91,
-   "url": "/host-audio/lib/jason/UJTlq9H3vs8OyEmrnmoG9qjYPlTDfVbD.mp3"
-  },
-  {
-   "text": "Let him handle it",
-   "start": 5373.678625,
-   "end": 5374.364375,
-   "url": "/host-audio/lib/jason/TdbC6L46qHIiBD4LCZwoId6oVTMgRHtE.mp3"
-  },
-  {
    "text": "Yeah, he's all yours",
    "start": 5751.151937,
    "end": 5751.8635,
    "url": "/host-audio/lib/jason/PGXz7fDrCsF0XAOJK4ZfZorn3eaA8qAQ.mp3"
+  },
+  {
+   "text": "Go do your thing.",
+   "start": 26668.312,
+   "end": 26669.170313,
+   "url": "/host-audio/lib/jason/m2VOkLkkyze6SCAAAFCblZVYW0_BWtz3.mp3"
   },
   {
    "text": "Be my guest.",
@@ -333,6 +357,18 @@
    "url": "/host-audio/lib/jason/53k6TQ8xn09y7DAhOrwPfbzH2TEIu3cM.mp3"
   },
   {
+   "text": "You got this, asshole.",
+   "start": 26843.24975,
+   "end": 26844.529188,
+   "url": "/host-audio/lib/jason/kCvQseS-unkfO_wOx5iGgotYhrfFYXE6.mp3"
+  },
+  {
+   "text": "Yeah, but I don't want to",
+   "start": 24542.702,
+   "end": 24544.063562,
+   "url": "/host-audio/lib/jason/3DaXLAfCrlDHUzYZVShrre7ewJLDURBA.mp3"
+  },
+  {
    "text": "Relax, we're not doing that",
    "start": 17320.622813,
    "end": 17322.065687,
@@ -357,10 +393,28 @@
    "url": "/host-audio/lib/jason/3cXhU-3w0oDM6Qe2p1JeuPh-27WdwP4c.mp3"
   },
   {
+   "text": "Yeah, I'm gonna pass",
+   "start": 24884.827125,
+   "end": 24886.517313,
+   "url": "/host-audio/lib/jason/-mi_9XykwaJ1206dZ5D7WBF8aUWna2zP.mp3"
+  },
+  {
+   "text": "Whatever Just forget it",
+   "start": 23572.430313,
+   "end": 23574.1225,
+   "url": "/host-audio/lib/jason/vZVktQfJt_VfGnSvPqdRbTmxq3AWjKX2.mp3"
+  },
+  {
    "text": "Ah, fuck them. They're all yours",
    "start": 112.575812,
    "end": 114.2785,
    "url": "/host-audio/lib/jason/2nsvJFfswg-rpRapY_x0mikgyY1xuAQc.mp3"
+  },
+  {
+   "text": "You go ahead",
+   "start": 21218.386688,
+   "end": 21220.161437,
+   "url": "/host-audio/lib/jason/44GmJKcmNe1_gEPCtxqnz5Ff8jxNQYf0.mp3"
   },
   {
    "text": "My bad. I'll leave you to it.",
@@ -375,22 +429,28 @@
    "url": "/host-audio/lib/jason/yq8zcvA5zI_KcSu9a9i3aCDv8yAHk2Mb.mp3"
   },
   {
+   "text": "Yeah, whatever it is, I'm gonna pass",
+   "start": 25708.1405,
+   "end": 25710.061313,
+   "url": "/host-audio/lib/jason/S_Bu0URAp-22PHWlIEL4UXxt2TXptvLc.mp3"
+  },
+  {
    "text": "Alright, well, do your thing",
    "start": 721.469687,
    "end": 723.469625,
    "url": "/host-audio/lib/jason/otllrMJylwaFQau3iuL8VDwcscIFsO9b.mp3"
   },
   {
-   "text": "Go ahead and check it out I'll hang here",
-   "start": 4709.464063,
-   "end": 4711.581813,
-   "url": "/host-audio/lib/jason/OQj0mxSxajyzBIEbEKdRyjyYf3rf_jHd.mp3"
-  },
-  {
    "text": "I should take off. You good to handle this",
    "start": 9989.147937,
    "end": 9991.359125,
    "url": "/host-audio/lib/jason/QMCi02RFhE-h5RxPxh3-8DlVCCl3G0pB.mp3"
+  },
+  {
+   "text": "This is dumb. Let's just leave it, okay?",
+   "start": 20554.598688,
+   "end": 20557.022375,
+   "url": "/host-audio/lib/jason/zGaTRb1D2PBrrU5OAmUSPfMr7waDSmUT.mp3"
   },
   {
    "text": "Hey, look, know what? You do you.",
@@ -423,10 +483,10 @@
    "url": "/host-audio/lib/jason/hYV-PxVk-oF1waivlEd3sAKbtKBHfGaU.mp3"
   },
   {
-   "text": "I got this.",
-   "start": 15637.968813,
-   "end": 15638.618625,
-   "url": "/host-audio/lib/jason/yi7fU28C73EGYzGyf36NinfP9OcmHQ_V.mp3"
+   "text": "That's all you.",
+   "start": 19483.995687,
+   "end": 19484.688125,
+   "url": "/host-audio/lib/jason/Ny8N_irns7ud4MwlxniD2vl2Md1ob5ip.mp3"
   },
   {
    "text": "All you, babe",
@@ -453,16 +513,34 @@
    "url": "/host-audio/lib/jason/lH8qytILXG6CtsT7nyJV-Sd__aUJe6vr.mp3"
   },
   {
+   "text": "You got this, clown",
+   "start": 26846.321062,
+   "end": 26847.254063,
+   "url": "/host-audio/lib/jason/0o12sxLdaPCi-ldYpYUAacYjgaAVMNzq.mp3"
+  },
+  {
    "text": "Hey, it's yours",
    "start": 6609.474563,
    "end": 6610.420187,
    "url": "/host-audio/lib/jason/qDACWy1aFZrAis5DH7HooOhqS7oUrmA-.mp3"
   },
   {
+   "text": "We'll do it your way.",
+   "start": 21853.254,
+   "end": 21854.22575,
+   "url": "/host-audio/lib/jason/j1-0aFvukQmomu3rtMLQggKvhS-1mDwP.mp3"
+  },
+  {
    "text": "I'm not looking at shit",
    "start": 9683.981875,
    "end": 9685.083562,
    "url": "/host-audio/lib/jason/rtSOFhw_j0EOBU1SqAFZ0PNLwSYbS7Ws.mp3"
+  },
+  {
+   "text": "Yours now, asshole",
+   "start": 28643.883063,
+   "end": 28644.989063,
+   "url": "/host-audio/lib/jason/LbFMj0FsPEEoDeZSGljjSJ6wW_IPm4w-.mp3"
   },
   {
    "text": "Ah, whatever",
@@ -501,22 +579,22 @@
    "url": "/host-audio/lib/jason/EP0T7yutgQb8xgRy_ZWVnbcYsMh1vbv4.mp3"
   },
   {
-   "text": "Lady, I'm not doing this",
-   "start": 11589.62375,
-   "end": 11591.071938,
-   "url": "/host-audio/lib/jason/WMLucZJuSrh0GGI_ow-1KAeFH8Xdoujz.mp3"
-  },
-  {
-   "text": "Now you. Hand it over",
-   "start": 14034.054625,
-   "end": 14035.515875,
-   "url": "/host-audio/lib/jason/Ibwzs3UXiSdyJoeE77mqQgE77xYBm3G_.mp3"
+   "text": "Suit yourself. I'm going back",
+   "start": 18913.186,
+   "end": 18914.678375,
+   "url": "/host-audio/lib/jason/Wcq8eeIy8BthC500vwQH4_KebRitUlpI.mp3"
   },
   {
    "text": "How about you just let him handle it?",
    "start": 8302.79025,
    "end": 8304.3455,
    "url": "/host-audio/lib/jason/USlz-10W9u6BO9efEGf5WtgzR1TqmP45.mp3"
+  },
+  {
+   "text": "This one's on you",
+   "start": 20651.27225,
+   "end": 20652.830125,
+   "url": "/host-audio/lib/jason/TKOoQGTsFT94vNtXedConimp4kHoNRQI.mp3"
   },
   {
    "text": "It's okay. We don't have to",
@@ -531,16 +609,58 @@
    "url": "/host-audio/lib/jason/55RwuGy7fOUekuPX6QjNWQbKtwvqsn_t.mp3"
   },
   {
+   "text": "Yeah, hey. We don't need to do that",
+   "start": 24702.93375,
+   "end": 24704.726125,
+   "url": "/host-audio/lib/jason/SSYbF8j0raTbwrYRztAYCJpowpniozt-.mp3"
+  },
+  {
+   "text": "Why don't you just let your friend handle this?",
+   "start": 24172.509625,
+   "end": 24174.303687,
+   "url": "/host-audio/lib/jason/yW907DW8g3rkfX01igWtoV3ILuLEPzyY.mp3"
+  },
+  {
    "text": "Forget it. I'll just do something else",
    "start": 3949.44275,
    "end": 3951.442125,
    "url": "/host-audio/lib/jason/yJcrKdkCdCfsYZ3_r2yZZ_IsF9FJe69u.mp3"
   },
   {
+   "text": "This is bullshit. I'm not doing anything.",
+   "start": 20552.067188,
+   "end": 20554.115375,
+   "url": "/host-audio/lib/jason/-k5dDynd3fDhOZkQnoo9x7udK0FJSaO_.mp3"
+  },
+  {
+   "text": "You guys just... carry on.",
+   "start": 22749.71325,
+   "end": 22751.909375,
+   "url": "/host-audio/lib/jason/4ccpPiP1BQ8aIR_OikL8XNBy_eTy_eMR.mp3"
+  },
+  {
    "text": "Hey, this isn't really my lane or anything, bud",
    "start": 7249.70575,
    "end": 7252.131,
    "url": "/host-audio/lib/jason/ezGEvXPYvaYg3Wcj71I1gXcwkOQHYCau.mp3"
+  },
+  {
+   "text": "Okay, excuse me while I have nothing to do with you",
+   "start": 15587.78475,
+   "end": 15590.7545,
+   "url": "/host-audio/lib/jason/B-opnNUlfNyduUnIqWjbWBhlyLtqhBKC.mp3"
+  },
+  {
+   "text": "Take the wheel",
+   "start": 19187.838,
+   "end": 19188.406375,
+   "url": "/host-audio/lib/jason/HPKr5HU5XkP-lnrCpOgQsrHsOBueJfdd.mp3"
+  },
+  {
+   "text": "Go ahead.",
+   "start": 4699.717688,
+   "end": 4700.32125,
+   "url": "/host-audio/lib/jason/ilmoE_l-CgW5pU_pgIlnPuOm-hIBSSNy.mp3"
   }
  ],
  "pick": [
@@ -569,6 +689,12 @@
    "url": "/host-audio/lib/jason/SLCJlKGHcs38NCCY8id9Jv6OiI77YBmT.mp3"
   },
   {
+   "text": "What are you waiting for?",
+   "start": 23167.873188,
+   "end": 23168.66375,
+   "url": "/host-audio/lib/jason/6WlxjdJv2WdoEifuoZAjtlT_HnyMDR_v.mp3"
+  },
+  {
    "text": "Hurry the fuck up!",
    "start": 8529.768375,
    "end": 8530.692188,
@@ -581,10 +707,22 @@
    "url": "/host-audio/lib/jason/6tuD8NoY7i4LCGN86SHy3mPepIPLXdDi.mp3"
   },
   {
+   "text": "You two, hurry up",
+   "start": 28318.358375,
+   "end": 28319.480813,
+   "url": "/host-audio/lib/jason/Am8L5jtHeyJIzuekkC7Cw9I66Qq6g0bR.mp3"
+  },
+  {
    "text": "Come on, decide already",
    "start": 1972.003625,
    "end": 1973.364937,
    "url": "/host-audio/lib/jason/J7QbENfet2q_2RFRANAGcnfOquJtIsuQ.mp3"
+  },
+  {
+   "text": "You're next if you don't hurry up.",
+   "start": 27781.811313,
+   "end": 27783.250563,
+   "url": "/host-audio/lib/jason/wdqCt43_j7ey5CVj3bSitdSyenDaNyN3.mp3"
   },
   {
    "text": "Don't have all day, sorry",
@@ -611,16 +749,16 @@
    "url": "/host-audio/lib/jason/3iC3qsEedl9F3kUtv81r83YUi_7QjUw1.mp3"
   },
   {
-   "text": "Punch it",
-   "start": 6935.184375,
-   "end": 6935.778875,
-   "url": "/host-audio/lib/jason/vfR1McdaKMLa2TCBD0vwU1gYJJDVgv_n.mp3"
-  },
-  {
    "text": "I'm waiting",
    "start": 9814.53825,
    "end": 9815.173063,
    "url": "/host-audio/lib/jason/bLjzOM2Ph5TkONO1FOEIxLaS9oJ4gVgT.mp3"
+  },
+  {
+   "text": "Think fast",
+   "start": 20401.687125,
+   "end": 20402.329688,
+   "url": "/host-audio/lib/jason/LQCKGvAVfyNgyB1EGEf7NuB0UiJK38-B.mp3"
   },
   {
    "text": "Clock's ticking",
@@ -629,16 +767,40 @@
    "url": "/host-audio/lib/jason/iQ7JvrR8irf4EN9xSW6LAr0hGWIYqvla.mp3"
   },
   {
+   "text": "You done yet?",
+   "start": 26529.00475,
+   "end": 26529.6975,
+   "url": "/host-audio/lib/jason/3Lpaz-CUijezKR7lotAlQOWmjs1yDQsm.mp3"
+  },
+  {
    "text": "I said go",
    "start": 9923.882812,
    "end": 9924.58575,
    "url": "/host-audio/lib/jason/0aAnZq0yvp8xLrCScoGFfhKS5FQQMAN-.mp3"
   },
   {
+   "text": "What are we waiting for",
+   "start": 23110.318125,
+   "end": 23111.10875,
+   "url": "/host-audio/lib/jason/7DG6-uimo_QxzQMrPOAbyd5BUQm5J524.mp3"
+  },
+  {
    "text": "Fuckin' move",
    "start": 4269.127,
    "end": 4269.936312,
    "url": "/host-audio/lib/jason/Da7fMtP5v5A62xGjrJAHzUKf3-Fa6UaH.mp3"
+  },
+  {
+   "text": "You took your time",
+   "start": 28334.6225,
+   "end": 28335.446625,
+   "url": "/host-audio/lib/jason/EdmXAJnJn_FsWlylSqdzdUdDJMn6aAlT.mp3"
+  },
+  {
+   "text": "You almost done in there?",
+   "start": 26256.220938,
+   "end": 26257.050125,
+   "url": "/host-audio/lib/jason/eXy3dbyXHaIneLHkxQrzSM87BdOqeUJq.mp3"
   },
   {
    "text": "Move your ass!",
@@ -659,22 +821,34 @@
    "url": "/host-audio/lib/jason/_cLKFUmmqXkzCT8aJm6yJtBk7yKwFBij.mp3"
   },
   {
+   "text": "What took you so long",
+   "start": 23522.298687,
+   "end": 23523.235,
+   "url": "/host-audio/lib/jason/2JZbP3cblN4fHPqHYcytwz5cECjskDUP.mp3"
+  },
+  {
    "text": "Hey, don't slow down",
    "start": 6098.85125,
    "end": 6099.79175,
    "url": "/host-audio/lib/jason/2BKeaUo5ak_7nDTTzuHK0yCUtrqbY5BA.mp3"
   },
   {
-   "text": "Fuck you just say",
-   "start": 4074.295562,
-   "end": 4075.238,
-   "url": "/host-audio/lib/jason/DvB8SBYHaD-fNMJyHupemPGr0Ya7Peka.mp3"
+   "text": "Waiting on you, bro",
+   "start": 21444.9015,
+   "end": 21445.8755,
+   "url": "/host-audio/lib/jason/51o5-DxfPJbJlAtUjm79axK5jav_2JY7.mp3"
   },
   {
    "text": "Just fucking go",
    "start": 11180.60725,
    "end": 11181.596563,
    "url": "/host-audio/lib/jason/D113fvA2PtAGbhcJ8s4zcsvkRPcPleDu.mp3"
+  },
+  {
+   "text": "What's the hold up here?",
+   "start": 23359.095187,
+   "end": 23360.100375,
+   "url": "/host-audio/lib/jason/LfgpdbOwaq3HnK9AEIxSohCLcXbTe_2q.mp3"
   },
   {
    "text": "Go. Move.",
@@ -701,12 +875,6 @@
    "url": "/host-audio/lib/jason/VAa8RLB3vwYnFrYZbDYVNUhil7UYtWUF.mp3"
   },
   {
-   "text": "Better hope you're both fast",
-   "start": 1357.44625,
-   "end": 1358.563875,
-   "url": "/host-audio/lib/jason/8n86y3eksIdqZVovFXCKZ8gE4BfDoOV0.mp3"
-  },
-  {
    "text": "Hey, what's the hold up?",
    "start": 7401.728,
    "end": 7402.902938,
@@ -723,9 +891,33 @@
    "start": 5151.624813,
    "end": 5152.804063,
    "url": "/host-audio/lib/jason/m-WWGQ_qOo_FeUv1p5RpfvMuhFlt2N5X.mp3"
+  },
+  {
+   "text": "Get over there. Hurry up",
+   "start": 4439.538438,
+   "end": 4440.732813,
+   "url": "/host-audio/lib/jason/F0HmuhNkYDFepxB3ogIT3DqCqWt7mpBn.mp3"
+  },
+  {
+   "text": "Taking our sweet time",
+   "start": 19200.905,
+   "end": 19202.154625,
+   "url": "/host-audio/lib/jason/bSPjirU6rge37eQZ3LWNiCSE1dRGu2Tp.mp3"
   }
  ],
  "correct": [
+  {
+   "text": "Yep",
+   "start": 25921.249687,
+   "end": 25921.498375,
+   "url": "/host-audio/lib/jason/1WtwOpmhsj20f0uCjZ_riKKmbZxrHsQ3.mp3"
+  },
+  {
+   "text": "Sure",
+   "start": 18992.133625,
+   "end": 18992.427625,
+   "url": "/host-audio/lib/jason/CUhWXa8Xkw0M3SL-fOrtRDkqWkTHNEc0.mp3"
+  },
   {
    "text": "Good",
    "start": 17063.059938,
@@ -733,10 +925,22 @@
    "url": "/host-audio/lib/jason/hkxsivCDdQ-XLCo2tGb_KQUOo8ugussN.mp3"
   },
   {
+   "text": "Yeah",
+   "start": 25014.862063,
+   "end": 25015.175687,
+   "url": "/host-audio/lib/jason/CX83TygkmoLAXxEl5Pk701cZ5L9LASOG.mp3"
+  },
+  {
    "text": "Cool.",
    "start": 2447.44875,
    "end": 2447.798938,
    "url": "/host-audio/lib/jason/9BNnJv-SFnHY1D27V1yG4W6ntXnLltRF.mp3"
+  },
+  {
+   "text": "There.",
+   "start": 20031.333937,
+   "end": 20031.691687,
+   "url": "/host-audio/lib/jason/7FRUqlE52q5UwrP3h-A61A42-4cnxne9.mp3"
   },
   {
    "text": "Oh, yeah.",
@@ -751,22 +955,22 @@
    "url": "/host-audio/lib/jason/RmOURVZwOQwhuHHBQ-NZ2A8kD61K0kUe.mp3"
   },
   {
-   "text": "All good",
-   "start": 183.625,
-   "end": 184.029125,
-   "url": "/host-audio/lib/jason/XwxA3fDB3mSsud3WJc2ytj1TFQT0vQN6.mp3"
+   "text": "Nailed it",
+   "start": 25278.555563,
+   "end": 25278.949,
+   "url": "/host-audio/lib/jason/-qo_jv0JAKppMN5QZ1nvm9r4L_6K5m6d.mp3"
+  },
+  {
+   "text": "Yup",
+   "start": 28664.275813,
+   "end": 28664.677438,
+   "url": "/host-audio/lib/jason/rHO6L1IRHJ-c2xbfkDZOmtie7bhDZlRs.mp3"
   },
   {
    "text": "Nice",
    "start": 13354.178125,
    "end": 13354.590625,
    "url": "/host-audio/lib/jason/y49syQ9KDY8mrwDxoxiL9eX67E38NVcu.mp3"
-  },
-  {
-   "text": "Yeah",
-   "start": 14989.35175,
-   "end": 14989.769062,
-   "url": "/host-audio/lib/jason/r5Uwkkkb0yTRmJjDwzDdi7UacwpLeDCU.mp3"
   },
   {
    "text": "Killed it",
@@ -785,6 +989,12 @@
    "start": 4974.645812,
    "end": 4975.117,
    "url": "/host-audio/lib/jason/2d4PXKioPLSWcBvmrnRq1COt3S-sigkm.mp3"
+  },
+  {
+   "text": "You said it",
+   "start": 28094.61475,
+   "end": 28095.09475,
+   "url": "/host-audio/lib/jason/rl29VMlhzW81m4EkH2HoPGlH4h_U74HE.mp3"
   },
   {
    "text": "Nice work",
@@ -847,10 +1057,22 @@
    "url": "/host-audio/lib/jason/Rp7CjzjtMDCAEP0RrVRHBgUycSasanCg.mp3"
   },
   {
+   "text": "Totally",
+   "start": 20862.267188,
+   "end": 20862.796438,
+   "url": "/host-audio/lib/jason/1em7Gz284WBDCaN9WsjTYrNEiT22DeKA.mp3"
+  },
+  {
    "text": "For sure",
    "start": 3938.673313,
    "end": 3939.203125,
    "url": "/host-audio/lib/jason/XfCIgOMT3aNytZmcp2Mwm2V5vfBgkYwV.mp3"
+  },
+  {
+   "text": "I like that",
+   "start": 26416.824188,
+   "end": 26417.35775,
+   "url": "/host-audio/lib/jason/8Dp6xwWwXV71YrmxNRAeARE8thtlePi_.mp3"
   },
   {
    "text": "Good form.",
@@ -877,6 +1099,12 @@
    "url": "/host-audio/lib/jason/WOA8tup3gUzQRtWn4LugEXYuKB0-V6JA.mp3"
   },
   {
+   "text": "Very good",
+   "start": 21361.974688,
+   "end": 21362.5345,
+   "url": "/host-audio/lib/jason/pJQ9KdqgtDixuKnhwYpyUrBd73n08JfF.mp3"
+  },
+  {
    "text": "Nice Nice Nice",
    "start": 13363.815,
    "end": 13364.374938,
@@ -887,6 +1115,36 @@
    "start": 5019.470562,
    "end": 5020.042125,
    "url": "/host-audio/lib/jason/zhh69Ukq7wpKFjSBW3840pfIMS84n76e.mp3"
+  },
+  {
+   "text": "There it is. There it is",
+   "start": 20045.294438,
+   "end": 20045.87025,
+   "url": "/host-audio/lib/jason/ZlEmbQAOkT2j9qFpOaixvG-UvBeejNzV.mp3"
+  },
+  {
+   "text": "That'll work",
+   "start": 19413.975125,
+   "end": 19414.55525,
+   "url": "/host-audio/lib/jason/x2EbV_cd138nziCPvuZzYODrabrMldHr.mp3"
+  },
+  {
+   "text": "Congrats",
+   "start": 19619.239438,
+   "end": 19619.822313,
+   "url": "/host-audio/lib/jason/G2-GcLZrggigtA9VTs7mAM6VEG_NHZoC.mp3"
+  },
+  {
+   "text": "So good",
+   "start": 18271.983625,
+   "end": 18272.57125,
+   "url": "/host-audio/lib/jason/aG3Oe6eqqu9vB1jDD33yPNZIoMKeo3r-.mp3"
+  },
+  {
+   "text": "There it is.",
+   "start": 20039.381313,
+   "end": 20039.973688,
+   "url": "/host-audio/lib/jason/FUOXl1zAGn-ZwbzDgFveYo1veeCtCbXF.mp3"
   },
   {
    "text": "Looking good",
@@ -901,6 +1159,18 @@
    "url": "/host-audio/lib/jason/uuJ2emAk7Bhb4FMOzY0QS7d6QhIfEnHP.mp3"
   },
   {
+   "text": "Yeah, of course",
+   "start": 25262.753313,
+   "end": 25263.377,
+   "url": "/host-audio/lib/jason/maRYVEILCjgtg2bV-6TH687_CjvHi5mR.mp3"
+  },
+  {
+   "text": "You did good",
+   "start": 26440.5555,
+   "end": 26441.190125,
+   "url": "/host-audio/lib/jason/Ln5e1tx7MZo4xFAkPvbyZQvRaMzPm3RM.mp3"
+  },
+  {
    "text": "100%.",
    "start": 0,
    "end": 0.637313,
@@ -913,10 +1183,22 @@
    "url": "/host-audio/lib/jason/KRQYJ8qUXsMpyc5oY619WTEkJ4_pIOCk.mp3"
   },
   {
+   "text": "That's a good one",
+   "start": 19462.252938,
+   "end": 19462.907687,
+   "url": "/host-audio/lib/jason/qLf-oOvnAFKsJSpJ9a4KKngi4SsoBrCE.mp3"
+  },
+  {
    "text": "Absolutely",
    "start": 12118.617438,
    "end": 12119.273438,
    "url": "/host-audio/lib/jason/anB_oaqLOYP-qgLzil3fn36Muu6ILdeM.mp3"
+  },
+  {
+   "text": "You crushed it.",
+   "start": 26430.610062,
+   "end": 26431.274562,
+   "url": "/host-audio/lib/jason/RY2XsN-gxmn8-Ce-7iKFpWMBYbvpoBu9.mp3"
   },
   {
    "text": "Yeah, definitely",
@@ -931,6 +1213,18 @@
    "url": "/host-audio/lib/jason/ZuaCqWlUIW8Y3odQq76t5zWffi3kFNlS.mp3"
   },
   {
+   "text": "Yeah, that's cool",
+   "start": 25446.65625,
+   "end": 25447.333562,
+   "url": "/host-audio/lib/jason/kbpB6XfUYu5PpNMt_OmDigRqTtJaGkgi.mp3"
+  },
+  {
+   "text": "Yeah, there.",
+   "start": 25514.457,
+   "end": 25515.135188,
+   "url": "/host-audio/lib/jason/KV1Raut5m3ymhxjvs0T7qIboE4-qcJWN.mp3"
+  },
+  {
    "text": "Nice find",
    "start": 13404.506,
    "end": 13405.186687,
@@ -943,16 +1237,10 @@
    "url": "/host-audio/lib/jason/UsHXxcMApXZwCGzjRb7WYnR8LkWn9YyW.mp3"
   },
   {
-   "text": "Atta girl",
-   "start": 1176.059563,
-   "end": 1176.743813,
-   "url": "/host-audio/lib/jason/fU3XqFPvfarSvti1lQCAHp9roPJVuJcC.mp3"
-  },
-  {
-   "text": "She gets it.",
-   "start": 17706.991063,
-   "end": 17707.6755,
-   "url": "/host-audio/lib/jason/SybA9unqeo17ca2oi8-Y4As4HPe438Oa.mp3"
+   "text": "Yeah, for sure",
+   "start": 24593.79425,
+   "end": 24594.484688,
+   "url": "/host-audio/lib/jason/pVd0doy2KxbxRUj4uc51eNwi_9Zbu_Jg.mp3"
   },
   {
    "text": "Hell yeah, bro",
@@ -979,6 +1267,12 @@
    "url": "/host-audio/lib/jason/mZPl6QXTy6wWvhNslX7D-4c6hfte6rb5.mp3"
   },
   {
+   "text": "That's awesome.",
+   "start": 19487.77175,
+   "end": 19488.504563,
+   "url": "/host-audio/lib/jason/QMa76sm34KxLpo3asV-96NbDkWOKJIV-.mp3"
+  },
+  {
    "text": "It's pretty good",
    "start": 10898.56,
    "end": 10899.294875,
@@ -991,10 +1285,10 @@
    "url": "/host-audio/lib/jason/ZnjCZ0i_HMNdgIuSyZ0d-jQYmsC0pjYk.mp3"
   },
   {
-   "text": "Yeah, that's cool",
-   "start": 14881.406375,
-   "end": 14882.14625,
-   "url": "/host-audio/lib/jason/vwjRjUic3srzs1relC8xOpwic1VZUKf3.mp3"
+   "text": "Yeah, I love it",
+   "start": 24401.5,
+   "end": 24402.2535,
+   "url": "/host-audio/lib/jason/tA7re_oV8Dn4fbYmfi6isspT1IMknLbo.mp3"
   },
   {
    "text": "Good, yeah",
@@ -1009,10 +1303,52 @@
    "url": "/host-audio/lib/jason/mwR47DRK96SG9LS0DE0MD2Oa49lueAqp.mp3"
   },
   {
+   "text": "That's how you do it",
+   "start": 21567.49775,
+   "end": 21568.254812,
+   "url": "/host-audio/lib/jason/rDsz7MasjBPww8feJ0nYfN4XpeOfhCIl.mp3"
+  },
+  {
+   "text": "Not bad, huh",
+   "start": 19730.330625,
+   "end": 19731.08875,
+   "url": "/host-audio/lib/jason/jZYXqhqLfFSzc64MgGr2aDB-X5WRhlXt.mp3"
+  },
+  {
    "text": "You got it, guys",
    "start": 16114.683812,
    "end": 16115.442125,
    "url": "/host-audio/lib/jason/w-RYl66Sgo3ZnwIdgFBVsZ6N20tC_H1K.mp3"
+  },
+  {
+   "text": "That's right.",
+   "start": 19584.134125,
+   "end": 19584.893625,
+   "url": "/host-audio/lib/jason/SaSOsRXev1Btz6YDPrb3f6iRQG_jYXys.mp3"
+  },
+  {
+   "text": "That sounds good",
+   "start": 19626.326812,
+   "end": 19627.087312,
+   "url": "/host-audio/lib/jason/Vnrg-_vkbNJWGFIzNlEOfWJiMt3OjxB1.mp3"
+  },
+  {
+   "text": "There we go.",
+   "start": 20141.03575,
+   "end": 20141.799687,
+   "url": "/host-audio/lib/jason/DjyhawyqDQRVAA_uXFYTjvQQUdnSiBZu.mp3"
+  },
+  {
+   "text": "Yeah, that's good.",
+   "start": 25452.378688,
+   "end": 25453.143687,
+   "url": "/host-audio/lib/jason/dMEiTBk3sT3qpweTjtz5kPBdJ-gHwHrJ.mp3"
+  },
+  {
+   "text": "Pretty smooth",
+   "start": 25305.331,
+   "end": 25306.098125,
+   "url": "/host-audio/lib/jason/mvlxq4yK4cv6ukTupdnrmGA3punPPyf4.mp3"
   },
   {
    "text": "Right on, man.",
@@ -1027,28 +1363,16 @@
    "url": "/host-audio/lib/jason/0dITx27wR75aS0H_avlyTl9f6tbYOxvE.mp3"
   },
   {
-   "text": "Ten out of ten.",
-   "start": 1187.977063,
-   "end": 1188.764187,
-   "url": "/host-audio/lib/jason/B_XNXIL7vos1EX2nsWBSw3DAzb5RXZDX.mp3"
+   "text": "It sounds good.",
+   "start": 18663.242937,
+   "end": 18664.02275,
+   "url": "/host-audio/lib/jason/_NOIOEjMTqCIXlicJs7etNSpTOIDw7u9.mp3"
   },
   {
-   "text": "Okay, cool",
-   "start": 15559.973563,
-   "end": 15560.7635,
-   "url": "/host-audio/lib/jason/h-s9_srgsZLE-_AbP-LQxAuaTxZ-xDY6.mp3"
-  },
-  {
-   "text": "Oh, for sure.",
-   "start": 14240.7965,
-   "end": 14241.587563,
-   "url": "/host-audio/lib/jason/babJ43F3DWoijnPWUNssV-uGO5yL4nlJ.mp3"
-  },
-  {
-   "text": "Nice, you got it.",
-   "start": 13386.894813,
-   "end": 13387.687938,
-   "url": "/host-audio/lib/jason/rj3EphEh4z2FpM06ragTcrMQz8JZDD2I.mp3"
+   "text": "You're getting good at that",
+   "start": 27669.189375,
+   "end": 27669.97275,
+   "url": "/host-audio/lib/jason/frvOvMRmpE6kNRYOW-H6hFwBfZWLP3b7.mp3"
   },
   {
    "text": "I think you got it, bro.",
@@ -1057,34 +1381,130 @@
    "url": "/host-audio/lib/jason/z-H6iZ_mX93jyNNCa5Gg3Qqbxm76SDAt.mp3"
   },
   {
-   "text": "That's nice",
-   "start": 1391.680938,
-   "end": 1392.4845,
-   "url": "/host-audio/lib/jason/9zP0vLazcuiL1ATVnVaYZGDKjg7mf9E5.mp3"
+   "text": "This is a nice one",
+   "start": 20603.246312,
+   "end": 20604.112625,
+   "url": "/host-audio/lib/jason/LGfMxDQNq9Y5FMcPqtPEVr2YCDzkRXVw.mp3"
   },
   {
-   "text": "It's not too bad.",
-   "start": 10860.032438,
-   "end": 10860.843563,
-   "url": "/host-audio/lib/jason/CaJpFA_UO5DeKwgZnDIRFqfUGTHwkvlA.mp3"
+   "text": "Oh, that was a good one",
+   "start": 14724.128375,
+   "end": 14725.080813,
+   "url": "/host-audio/lib/jason/vT7dU-4RfqQoMXN7PJHxFj7VLLrs-hlm.mp3"
   },
   {
-   "text": "There",
-   "start": 17984.555437,
-   "end": 17985.387937,
-   "url": "/host-audio/lib/jason/e-e9Pq7t6sbhvp7buk3SZbikvHgdZlfP.mp3"
+   "text": "Yeah, looks good to me",
+   "start": 25181.389938,
+   "end": 25182.34575,
+   "url": "/host-audio/lib/jason/opbQgI_SiBHj1_VLsE4pcxYWWAnqcHJq.mp3"
   },
   {
-   "text": "Good answer",
-   "start": 4966.073562,
-   "end": 4966.9125,
-   "url": "/host-audio/lib/jason/hItco5xMJCQNl_NZFup9Axtr-J08mQCe.mp3"
+   "text": "Keep up the good work.",
+   "start": 11472.566313,
+   "end": 11473.538,
+   "url": "/host-audio/lib/jason/gKLmdj6YAxR4VYGEwP6hMh5PnYAqMMWz.mp3"
   },
   {
-   "text": "Yeah, this works",
-   "start": 10108.796188,
-   "end": 10109.642625,
-   "url": "/host-audio/lib/jason/j2kUaQK-bNNhS4LysF_BgRFv5ocONsYb.mp3"
+   "text": "I'm liking what I see.",
+   "start": 9640.367375,
+   "end": 9641.375562,
+   "url": "/host-audio/lib/jason/VA4Pa2uESE2l5T18oHff_mJUyGrOFq94.mp3"
+  },
+  {
+   "text": "That was the right decision",
+   "start": 25498.45175,
+   "end": 25499.542938,
+   "url": "/host-audio/lib/jason/D-IJPzAQ9ri-V8aa24OAEg7zc52yRNIA.mp3"
+  },
+  {
+   "text": "Yeah, that should be good",
+   "start": 25475.751812,
+   "end": 25476.884375,
+   "url": "/host-audio/lib/jason/lNFFE7GelvSjaVDe7qj4LacuHOCRU44E.mp3"
+  },
+  {
+   "text": "You got the right idea.",
+   "start": 26832.543625,
+   "end": 26833.727438,
+   "url": "/host-audio/lib/jason/JaGg80iYKnvg-nPKPX7rxgSxEjWQ9RNl.mp3"
+  },
+  {
+   "text": "Yeah, you know, good for you",
+   "start": 27093.988625,
+   "end": 27095.19775,
+   "url": "/host-audio/lib/jason/3WrITRlkzQlcJ2Kd2-rld1TA_-pm8-Jr.mp3"
+  },
+  {
+   "text": "That's how you do it right there.",
+   "start": 19514.046438,
+   "end": 19515.294125,
+   "url": "/host-audio/lib/jason/7i172Tl5Uo_Evg4pu2lzNCKFYiYV5z0e.mp3"
+  },
+  {
+   "text": "Fuck yeah. Keep it up",
+   "start": 4181.754063,
+   "end": 4183.00975,
+   "url": "/host-audio/lib/jason/6bnIT5ZltojQuUhDVggTEtjdgEncX7_1.mp3"
+  },
+  {
+   "text": "I think you got the right idea.",
+   "start": 10187.783812,
+   "end": 10189.044375,
+   "url": "/host-audio/lib/jason/8zoHrcS0_xIQFLmJat8GdIGwnAQNAoIQ.mp3"
+  },
+  {
+   "text": "Okay, yeah, that was sweet",
+   "start": 16374.043563,
+   "end": 16375.456875,
+   "url": "/host-audio/lib/jason/wMK6ejfDo53pHSR-KMrHu4uZMi-qZsqE.mp3"
+  },
+  {
+   "text": "Yeah, that's what I'm talking about",
+   "start": 25469.86925,
+   "end": 25471.295063,
+   "url": "/host-audio/lib/jason/T_Ij9ME30obGAS6vA6yPujnoUWEHd2OQ.mp3"
+  },
+  {
+   "text": "That's it. You got it.",
+   "start": 19546.58225,
+   "end": 19548.029375,
+   "url": "/host-audio/lib/jason/FwGtzrcnhtbEHwW_jXWkDxO0dCNkJ_n1.mp3"
+  },
+  {
+   "text": "Hey, that's what I like to hear",
+   "start": 7171.918375,
+   "end": 7173.486875,
+   "url": "/host-audio/lib/jason/tY56Ty9GjCgsIIl0FRVthgZY-b7U0AdD.mp3"
+  },
+  {
+   "text": "You know what? You're right.",
+   "start": 27262.24575,
+   "end": 27263.83225,
+   "url": "/host-audio/lib/jason/FmTzHRXqqqQ7begR5JTHdxx66BnG8Ads.mp3"
+  },
+  {
+   "text": "Ah, that's a good one.",
+   "start": 21308.406,
+   "end": 21310.04825,
+   "url": "/host-audio/lib/jason/kyzFhcGyg3p_RNEpkPWUHkGrJ2mV7Ub1.mp3"
+  },
+  {
+   "text": "Yeah, you fucking guessed it",
+   "start": 25813.450812,
+   "end": 25815.253062,
+   "url": "/host-audio/lib/jason/wWKLX1sFTBP-kVkmpuvqJIT_iTtwnnF5.mp3"
+  },
+  {
+   "text": "Okay, good one, I guess",
+   "start": 15632.059438,
+   "end": 15633.889188,
+   "url": "/host-audio/lib/jason/HYKa6QEn9BM2gQ3QI8-pse8ZFQYY-CuA.mp3"
+  },
+  {
+   "text": "There you go. Good choice",
+   "start": 20160.0165,
+   "end": 20161.915313,
+   "url": "/host-audio/lib/jason/BGlvf0ef1-MgES-CfNgKlELLBteilnL8.mp3"
   }
  ],
  "wrong": [
@@ -1113,10 +1533,22 @@
    "url": "/host-audio/lib/jason/kWvu1L57NZNVdTea-9ORut3BlISTftp4.mp3"
   },
   {
-   "text": "Idiot",
-   "start": 10379.624187,
-   "end": 10380.284813,
-   "url": "/host-audio/lib/jason/L2QaCb1unWaIjPPtXpl9cE4tIzjQmetb.mp3"
+   "text": "Idiot.",
+   "start": 26526.466938,
+   "end": 26526.989875,
+   "url": "/host-audio/lib/jason/njJKq7v8caeqpfMw9jscuXwFagTGM_2w.mp3"
+  },
+  {
+   "text": "Not smart",
+   "start": 25468.856,
+   "end": 25469.420438,
+   "url": "/host-audio/lib/jason/nnVjm3wPVChsDbrTLY_9SfFx-3x8QLHv.mp3"
+  },
+  {
+   "text": "Too bad",
+   "start": 20845.868,
+   "end": 20846.519062,
+   "url": "/host-audio/lib/jason/T2F4TZdCSEBJnctNn86ZEGq3O63UOZ4-.mp3"
   },
   {
    "text": "Fuck no",
@@ -1125,16 +1557,34 @@
    "url": "/host-audio/lib/jason/O8tO83F5lh2K3CxGeSlt8jdYYtmFM8SE.mp3"
   },
   {
+   "text": "Sorry, bud",
+   "start": 18650.928875,
+   "end": 18651.591375,
+   "url": "/host-audio/lib/jason/IE1rCa6rgwl_ggQ2yZUv5nzAu8r0_oWe.mp3"
+  },
+  {
    "text": "You're fucked",
    "start": 5404.618312,
    "end": 5405.300875,
    "url": "/host-audio/lib/jason/6wdWYTjggDrff3APfeZZfJPfkFEc0syJ.mp3"
   },
   {
+   "text": "You suck, dude.",
+   "start": 28144.702,
+   "end": 28145.486313,
+   "url": "/host-audio/lib/jason/NI21XNGVF6MWyeKdbvEk-ODnz5pDnLa1.mp3"
+  },
+  {
    "text": "That was a mistake",
    "start": 13986.0695,
    "end": 13986.863438,
    "url": "/host-audio/lib/jason/jlCZAm6IU3vnXY0v79JzvsaB4Lq2Tq7q.mp3"
+  },
+  {
+   "text": "Think again",
+   "start": 20400.34475,
+   "end": 20401.140125,
+   "url": "/host-audio/lib/jason/xnF2DcEimH4b3NMYxCA5WqA_neKrJUzd.mp3"
   },
   {
    "text": "Fucking idiot",
@@ -1149,10 +1599,16 @@
    "url": "/host-audio/lib/jason/iNyrljT63efCKdMrultbwCa-D1boJwWn.mp3"
   },
   {
-   "text": "Not smart",
-   "start": 13830.692063,
-   "end": 13831.532125,
-   "url": "/host-audio/lib/jason/bE2wBdG3YIE4xUz5TVf_cdnfsRwdmtxQ.mp3"
+   "text": "Well, fuck no",
+   "start": 22233.916,
+   "end": 22234.767375,
+   "url": "/host-audio/lib/jason/pJmxILti4L3x4L5JITCrxy-JMRwBwO4A.mp3"
+  },
+  {
+   "text": "You suck, bro",
+   "start": 28137.4,
+   "end": 28138.2545,
+   "url": "/host-audio/lib/jason/7lWIbo_lyF7aATNGI02meoMSjduu4IZ6.mp3"
   },
   {
    "text": "I don't think so",
@@ -1173,10 +1629,22 @@
    "url": "/host-audio/lib/jason/kyZfXn3AV1fVqe_ircrScWEsYHvWLU23.mp3"
   },
   {
+   "text": "Wrong move, bud",
+   "start": 24445.28675,
+   "end": 24446.2095,
+   "url": "/host-audio/lib/jason/e7eB3FoG7ft3QanufRWjI5DJIbB8rgXn.mp3"
+  },
+  {
    "text": "Bad move",
    "start": 1239.452812,
    "end": 1240.383188,
    "url": "/host-audio/lib/jason/h2cCgJnnDcxdLHX6_gfM4Ezm0g61VO8M.mp3"
+  },
+  {
+   "text": "You should have been smart",
+   "start": 28088.273688,
+   "end": 28089.211625,
+   "url": "/host-audio/lib/jason/rzmcDGlpKeRzS8NUWrwPFrQsduOQrhon.mp3"
   },
   {
    "text": "Negative",
@@ -1191,6 +1659,12 @@
    "url": "/host-audio/lib/jason/i22g5l4oyaaaesfv0I_vmFj3TMbxeFJ_.mp3"
   },
   {
+   "text": "You just fucked up",
+   "start": 22702.527,
+   "end": 22703.488313,
+   "url": "/host-audio/lib/jason/wkXYT8vuaA-pc94HwWld9HHC86i-x1Bk.mp3"
+  },
+  {
    "text": "Not your day",
    "start": 13872.425312,
    "end": 13873.391563,
@@ -1203,16 +1677,22 @@
    "url": "/host-audio/lib/jason/7e380OM_wahwJ-98JLc8hmCJTZaNmST8.mp3"
   },
   {
+   "text": "Well, that's not good",
+   "start": 22863.0085,
+   "end": 22863.979062,
+   "url": "/host-audio/lib/jason/SM3QIuaB0tGCixYedK2XPVR0S5oVHiqo.mp3"
+  },
+  {
    "text": "Oh, that's not good",
    "start": 14714.284875,
    "end": 14715.255938,
    "url": "/host-audio/lib/jason/-rguM5wLOCCqZyLouUYNire4V5c_dRFq.mp3"
   },
   {
-   "text": "Going the wrong way",
-   "start": 4877.839063,
-   "end": 4878.823438,
-   "url": "/host-audio/lib/jason/ah90khKVdy-CpEgfe1-iuivedvJqc-cG.mp3"
+   "text": "You fucking idiot",
+   "start": 26620.415063,
+   "end": 26621.414188,
+   "url": "/host-audio/lib/jason/D0rGk-_H9TAFXnId27L_Ebc-TyAlvbd9.mp3"
   },
   {
    "text": "Nope, that's the wrong way",
@@ -1233,10 +1713,16 @@
    "url": "/host-audio/lib/jason/e5V8y2UFDoy4zn82U1j7XyB1lKfqCrZB.mp3"
   },
   {
-   "text": "No, it's not this way",
-   "start": 13522.380437,
-   "end": 13523.464375,
-   "url": "/host-audio/lib/jason/jFoICs9TdBu1o3Pw38LxBasNziR_S1xH.mp3"
+   "text": "Yeah, you don't know shit",
+   "start": 25803.317188,
+   "end": 25804.393,
+   "url": "/host-audio/lib/jason/uSS7gtmbDV3HdwEtKYKR0Gi3UhGmFgHC.mp3"
+  },
+  {
+   "text": "That doesn't sound good.",
+   "start": 19361.798875,
+   "end": 19362.890188,
+   "url": "/host-audio/lib/jason/i4QfQH3DtaQeihKrq2rK1A34I_XGGi5k.mp3"
   },
   {
    "text": "Ooh, you fucked it",
@@ -1245,10 +1731,22 @@
    "url": "/host-audio/lib/jason/ljJFYDMNE6q5TU09NXTM02Eqig8FafE9.mp3"
   },
   {
+   "text": "Sucks to be you",
+   "start": 18906.420813,
+   "end": 18907.521938,
+   "url": "/host-audio/lib/jason/ohHgzHGYK5bKUlDpzVYHCWPzSxNuUSxd.mp3"
+  },
+  {
    "text": "Come on, really?",
    "start": 2195.511875,
    "end": 2196.636437,
    "url": "/host-audio/lib/jason/BQzzRrLZ92sV5IJ-ylwg6F-UYsDhcfnl.mp3"
+  },
+  {
+   "text": "Yeah, that's not good.",
+   "start": 25462.930625,
+   "end": 25464.062562,
+   "url": "/host-audio/lib/jason/y6_WvbAL-M7zNrfxuz-Ra9AdqWwHMQxx.mp3"
   },
   {
    "text": "Gonna fucking regret that",
@@ -1263,10 +1761,28 @@
    "url": "/host-audio/lib/jason/5rS7nGyetDXWHuZPL6H7NOrkgnvqUMg5.mp3"
   },
   {
+   "text": "Well, that doesn't sound good.",
+   "start": 19360.16975,
+   "end": 19361.318312,
+   "url": "/host-audio/lib/jason/EG7iZ1aB6kxBS84tLq6idwIoSlcZDIUH.mp3"
+  },
+  {
    "text": "Don't let it get you down, bro.",
    "start": 3051.764062,
    "end": 3052.920312,
    "url": "/host-audio/lib/jason/fwHpFxM57YWQbC_2Z34XsYdwpqfbTNgV.mp3"
+  },
+  {
+   "text": "You out of your fucking mind",
+   "start": 27544.5725,
+   "end": 27545.728938,
+   "url": "/host-audio/lib/jason/b9EcNpCFDenLmHceRBYEnyE7RAy1wwjn.mp3"
+  },
+  {
+   "text": "Way to crumble, bro",
+   "start": 21632.434,
+   "end": 21633.593125,
+   "url": "/host-audio/lib/jason/ST0Qgc_m1xJGejWDYzLENt4yCnPGG9W6.mp3"
   },
   {
    "text": "Ah, too bad",
@@ -1281,16 +1797,34 @@
    "url": "/host-audio/lib/jason/UOH3QGcbGgTr6izUi5QJwMVRTZH71WvF.mp3"
   },
   {
+   "text": "You fucked up, buddy",
+   "start": 26609.6075,
+   "end": 26610.843563,
+   "url": "/host-audio/lib/jason/3392uFMMTlll2ZiYWIn81tuti4z3nhhT.mp3"
+  },
+  {
    "text": "Come on, don't be stupid",
    "start": 1973.874313,
    "end": 1975.1125,
    "url": "/host-audio/lib/jason/AybK3R8S1l5K5NnQAtkwaNgS0JnLvokY.mp3"
   },
   {
+   "text": "You should have thought it through.",
+   "start": 28070.235563,
+   "end": 28071.478188,
+   "url": "/host-audio/lib/jason/LnhdSRA_q5KYEbutlzf7kK6LUST9CZ5-.mp3"
+  },
+  {
    "text": "Now you look even dumber.",
    "start": 14055.819563,
    "end": 14057.096687,
    "url": "/host-audio/lib/jason/p4dor5MYGiLSE7-eKU0UMyP-98b_UT8F.mp3"
+  },
+  {
+   "text": "That's not gonna fly",
+   "start": 19570.025438,
+   "end": 19571.30825,
+   "url": "/host-audio/lib/jason/PBXkWvOcIESK8jvOxtYBjSeQeOQr2s9W.mp3"
   },
   {
    "text": "Bad day for you",
@@ -1323,22 +1857,46 @@
    "url": "/host-audio/lib/jason/GKmCfR5oHzTHqJ41P38bjMCyEGFK3hQH.mp3"
   },
   {
+   "text": "You're gonna have to do better than that",
+   "start": 27672.828375,
+   "end": 27674.167625,
+   "url": "/host-audio/lib/jason/rBnUvhQuvor_kl_4fE78NVN50lc7RUdf.mp3"
+  },
+  {
    "text": "Okay, now you fucked up",
    "start": 16041.182875,
    "end": 16042.550938,
    "url": "/host-audio/lib/jason/FIpxzqvFqmU7AEHaj6kbxesaBA_yYMSp.mp3"
   },
   {
-   "text": "Come on, lady, really",
-   "start": 2075.649563,
-   "end": 2077.018562,
-   "url": "/host-audio/lib/jason/JjPiHhU9pTOyibV0OOpD3kRBuPIFKt65.mp3"
-  },
-  {
    "text": "Oh, you guys really messed up",
    "start": 14919.225438,
    "end": 14920.608375,
    "url": "/host-audio/lib/jason/BN-ZwpGF0K2pXYrnXi1vRn3JiweUSw8r.mp3"
+  },
+  {
+   "text": "That not go how you thought",
+   "start": 20009.426188,
+   "end": 20010.817937,
+   "url": "/host-audio/lib/jason/5FvdN3FgBqtTMHR-4etbiwXaKhIDnyhp.mp3"
+  },
+  {
+   "text": "Yeah, that's not gonna fly",
+   "start": 25461.034125,
+   "end": 25462.42825,
+   "url": "/host-audio/lib/jason/YpzkiN4yWGfYG_Y5melnmg_qS508zHPc.mp3"
+  },
+  {
+   "text": "Sucks to be you, man",
+   "start": 18908.04025,
+   "end": 18909.443062,
+   "url": "/host-audio/lib/jason/-Bf7taZRgeOuSfj_pDN4sFvU-yQrmv0m.mp3"
+  },
+  {
+   "text": "Oh, rough",
+   "start": 21032.93625,
+   "end": 21034.352312,
+   "url": "/host-audio/lib/jason/O6m1ylYLm4-ahV6QFSo-_DZ9mao3Top7.mp3"
   },
   {
    "text": "Man, you suck",
@@ -1365,6 +1923,24 @@
    "url": "/host-audio/lib/jason/DYXA8CMlqqVHRcoyhY2443peE-JDRUAg.mp3"
   },
   {
+   "text": "You're gonna need to do better than that",
+   "start": 27684.594063,
+   "end": 27686.077688,
+   "url": "/host-audio/lib/jason/CwokWvFLAPxL9piWdHwbfsgRu4UjFBlp.mp3"
+  },
+  {
+   "text": "You really thought that was a good idea?",
+   "start": 27977.681812,
+   "end": 27979.20525,
+   "url": "/host-audio/lib/jason/6VyovOVuv3FagB7RnGKKlWG72yLgKGeA.mp3"
+  },
+  {
+   "text": "You still think that was smart, bro",
+   "start": 28119.2195,
+   "end": 28120.751375,
+   "url": "/host-audio/lib/jason/fv_99rI13htlw7YBoVnNm0orGrIzigsr.mp3"
+  },
+  {
    "text": "Fuck, no, no",
    "start": 4022.779625,
    "end": 4024.336313,
@@ -1383,6 +1959,18 @@
    "url": "/host-audio/lib/jason/F8w7uE_4EGGcV9VdCZhfcour3n4oGpcp.mp3"
   },
   {
+   "text": "Wrong answer. Try again",
+   "start": 24443.175687,
+   "end": 24444.754812,
+   "url": "/host-audio/lib/jason/9QtsaTpQwKrXJ-ZDyHLp6ei0lnuni7oc.mp3"
+  },
+  {
+   "text": "This could have been fucking easy, dumbass",
+   "start": 20502.606,
+   "end": 20504.259375,
+   "url": "/host-audio/lib/jason/e8gMmSBsN-rkyzs_nr6KdsZVsqhXfqw1.mp3"
+  },
+  {
    "text": "Should have stayed in school",
    "start": 3602.695312,
    "end": 3604.36875,
@@ -1395,6 +1983,12 @@
    "url": "/host-audio/lib/jason/ZOLIxwBss-i7apxeXCkNsXjorwRLEg3S.mp3"
   },
   {
+   "text": "Well, not a good look",
+   "start": 22449.990187,
+   "end": 22451.727312,
+   "url": "/host-audio/lib/jason/IkKl1m2Yl70KYzlw67l-DW9RPEHDFAnj.mp3"
+  },
+  {
    "text": "No I don't think so.",
    "start": 13497.86825,
    "end": 13499.649188,
@@ -1405,6 +1999,18 @@
    "start": 13524.986813,
    "end": 13526.789188,
    "url": "/host-audio/lib/jason/KCfwNNyfsonDzAUtuMammOA1AQF3r8GV.mp3"
+  },
+  {
+   "text": "Yeah, okay. Think again",
+   "start": 25285.289938,
+   "end": 25287.11725,
+   "url": "/host-audio/lib/jason/-sGORVGyv3fgLfjMN7MBNzfd2pPE5Nd0.mp3"
+  },
+  {
+   "text": "Uh-oh, someone's fucked",
+   "start": 21295.299625,
+   "end": 21297.1495,
+   "url": "/host-audio/lib/jason/m9mv4YiHMuisdXZVj71VkuRK2AdissPn.mp3"
   },
   {
    "text": "Come on. You serious with that",
@@ -1425,12 +2031,6 @@
    "url": "/host-audio/lib/jason/bDvsFcpHnSBEVB3GUJEujcLNs33qV4y4.mp3"
   },
   {
-   "text": "Nah. Not there",
-   "start": 13243.932063,
-   "end": 13245.882875,
-   "url": "/host-audio/lib/jason/1r0D-HbjZrjufUa0a79_-wyuqToTG1p6.mp3"
-  },
-  {
    "text": "No. Fuck. Piece of shit",
    "start": 13491.923437,
    "end": 13494.283125,
@@ -1447,9 +2047,75 @@
    "start": 12882.036,
    "end": 12882.389188,
    "url": "/host-audio/lib/jason/mbY4VBB-PO26qgvx4CB4nC6AbbxZ-CKO.mp3"
+  },
+  {
+   "text": "Oof",
+   "start": 16609.393313,
+   "end": 16609.749,
+   "url": "/host-audio/lib/jason/9TQ1N7AEJgjIC5c9RM0BXERb9Kc8HQ-J.mp3"
+  },
+  {
+   "text": "Uh-oh",
+   "start": 21275.2295,
+   "end": 21275.61875,
+   "url": "/host-audio/lib/jason/FKWbYMLrJyWxe9hf1kzi1NQtFpHY83J9.mp3"
+  },
+  {
+   "text": "Loser",
+   "start": 12464.804938,
+   "end": 12465.232063,
+   "url": "/host-audio/lib/jason/sEd45DI5GRVMpEirwNkdiIgi6-yiLTlT.mp3"
+  },
+  {
+   "text": "Whoops",
+   "start": 24104.832188,
+   "end": 24105.267875,
+   "url": "/host-audio/lib/jason/JHz7sFB9vSTJnOdRATHOPKJ03zWF7wgQ.mp3"
+  },
+  {
+   "text": "You really?",
+   "start": 27933.45525,
+   "end": 27933.91625,
+   "url": "/host-audio/lib/jason/fD13MJj_FQAVHrRxf-s4vcxDw76snSY9.mp3"
+  },
+  {
+   "text": "The hell?",
+   "start": 19883.421937,
+   "end": 19883.91025,
+   "url": "/host-audio/lib/jason/P_oVW5mfwX-3ffX4xbZx3YT76HdArkun.mp3"
+  },
+  {
+   "text": "Bummer",
+   "start": 1517.616688,
+   "end": 1518.148375,
+   "url": "/host-audio/lib/jason/xSgmHsiCmeVJ5ZDIjU4ivu2MwqX1dcPb.mp3"
+  },
+  {
+   "text": "Dumbass",
+   "start": 3378.573375,
+   "end": 3379.131125,
+   "url": "/host-audio/lib/jason/kkKgBblame1Zd7BAB_eCtDzaz5Fn-G5c.mp3"
+  },
+  {
+   "text": "You kidding?",
+   "start": 27073.398938,
+   "end": 27073.958,
+   "url": "/host-audio/lib/jason/s5CnO936Q1b7ws--0_PIn9-2d5Qc7AOn.mp3"
+  },
+  {
+   "text": "Oh no",
+   "start": 15165.425063,
+   "end": 15165.997375,
+   "url": "/host-audio/lib/jason/KWMTZv03lyPqGDjLwIqIBpv0gXG8yWXM.mp3"
   }
  ],
  "invite": [
+  {
+   "text": "Who's next?",
+   "start": 23793.09875,
+   "end": 23793.813813,
+   "url": "/host-audio/lib/jason/WEfAi08DCiWLsLXrZM-LcwkUmf6ACJ2_.mp3"
+  },
   {
    "text": "Anybody else?",
    "start": 971.845625,
@@ -1457,10 +2123,28 @@
    "url": "/host-audio/lib/jason/xbK1lzkKUE9wlFJued-uOiWLRW8zhnQF.mp3"
   },
   {
+   "text": "You want to be next?",
+   "start": 28401.107375,
+   "end": 28401.833188,
+   "url": "/host-audio/lib/jason/y7qR7UvF5Knh19Z4MWRC4FA-8xCkdeGX.mp3"
+  },
+  {
+   "text": "We got a player here?",
+   "start": 21737.018813,
+   "end": 21737.980375,
+   "url": "/host-audio/lib/jason/Pm5gY1bylHhLWD1gOO_XuZPavAM_psNE.mp3"
+  },
+  {
    "text": "Okay. You want in?",
    "start": 16466.488,
    "end": 16467.729062,
    "url": "/host-audio/lib/jason/1PEvCGCpKLrV2UQBCdPRucHHVQmX1onr.mp3"
+  },
+  {
+   "text": "Who's next, huh?",
+   "start": 23794.340563,
+   "end": 23795.620687,
+   "url": "/host-audio/lib/jason/EkrM1FD3TRx_8d8Cps_SPiG0NVW3Tvoy.mp3"
   },
   {
    "text": "Hey, you want another one?",
@@ -1475,6 +2159,12 @@
    "url": "/host-audio/lib/jason/BBdNhixodqBK9zrB4-lQam5f4lEBDNpX.mp3"
   },
   {
+   "text": "Who wants to go first?",
+   "start": 23819.361625,
+   "end": 23820.243688,
+   "url": "/host-audio/lib/jason/wdFLVyAfAIASvBLeVi-KBaIOzs7QT9-Y.mp3"
+  },
+  {
    "text": "How about another round in here",
    "start": 8225.445,
    "end": 8226.603938,
@@ -1487,16 +2177,28 @@
    "url": "/host-audio/lib/jason/O1jnNO8is0vHWhmqyDFvAqge3dSBImke.mp3"
   },
   {
-   "text": "Anything else",
-   "start": 11377.48525,
-   "end": 11378.37675,
-   "url": "/host-audio/lib/jason/KxSvSwier_gFelAB25KtSsn5T--WOZK-.mp3"
+   "text": "We got any more heroes with us today?",
+   "start": 21742.47425,
+   "end": 21744.116937,
+   "url": "/host-audio/lib/jason/HWOqtyk-lnyY3KGUUTo7K5LFVFsTBKsq.mp3"
   },
   {
-   "text": "There any new people around here?",
-   "start": 5851.188125,
-   "end": 5852.43625,
-   "url": "/host-audio/lib/jason/FmsALBRdYRXmztuGBn4WEbV6tUp7Va1R.mp3"
+   "text": "What about you",
+   "start": 23084.2825,
+   "end": 23084.858875,
+   "url": "/host-audio/lib/jason/4HTA9d7STAn1ItltdyB98mN3RO79azge.mp3"
+  },
+  {
+   "text": "You wanna turn?",
+   "start": 28497.722813,
+   "end": 28498.460875,
+   "url": "/host-audio/lib/jason/cmU70hIVxmKnEHX4_zYr469bxpKVuytr.mp3"
+  },
+  {
+   "text": "You feeling one more",
+   "start": 26593.365,
+   "end": 26594.168562,
+   "url": "/host-audio/lib/jason/h8q9LZFP2ZbSqOo-R9DzApb4xdlR0WXn.mp3"
   },
   {
    "text": "Any heroes? Huh",
@@ -1505,10 +2207,28 @@
    "url": "/host-audio/lib/jason/2unqGvBwVWjvzGtwbovn5mBrDW1MeKYq.mp3"
   },
   {
-   "text": "More, over here",
-   "start": 12998.596625,
-   "end": 12999.393875,
-   "url": "/host-audio/lib/jason/icAIsuLYwrnaoGqikQuU2gj49C165YUD.mp3"
+   "text": "Sorry, did you want to add something?",
+   "start": 18474.957937,
+   "end": 18476.45,
+   "url": "/host-audio/lib/jason/0msUKXxgUtMyKLNLIgzKl-ZSdlsvImef.mp3"
+  },
+  {
+   "text": "What about you? You got something to say too",
+   "start": 23088.602625,
+   "end": 23090.52775,
+   "url": "/host-audio/lib/jason/9bl3iE7oclgeWfeu59u-FJ_W31eyat-W.mp3"
+  },
+  {
+   "text": "You look like you want to try something. That right",
+   "start": 27373.702625,
+   "end": 27375.84525,
+   "url": "/host-audio/lib/jason/MmwrENzTlgZToV6znE5-EnOT5VaBJk0O.mp3"
+  },
+  {
+   "text": "You wanna keep going?",
+   "start": 28467.32325,
+   "end": 28468.151562,
+   "url": "/host-audio/lib/jason/BpfuQLDCf_5JMUg_8FGIhRxuuDSgMNga.mp3"
   },
   {
    "text": "let's see those hands.",
@@ -1517,46 +2237,22 @@
    "url": "/host-audio/lib/jason/HMdWSseMSR2bWC2fGHqdjZ-8CIWM7JGx.mp3"
   },
   {
-   "text": "Any of them left",
-   "start": 16921.45975,
-   "end": 16922.339875,
-   "url": "/host-audio/lib/jason/TCDnqYU0Vb7GKta4de6k1QyIz6Z4NvuZ.mp3"
-  },
-  {
    "text": "Got time for another one?",
    "start": 5129.586938,
    "end": 5130.499125,
    "url": "/host-audio/lib/jason/0QKHJ60EBRhAmMaqG2_L5aViyQbNgZjU.mp3"
   },
   {
-   "text": "Got another dance in you?",
-   "start": 5057.651563,
-   "end": 5058.71325,
-   "url": "/host-audio/lib/jason/PrVBhVshxqf_Tw-WBgXPY0aPKCCkG7fI.mp3"
-  },
-  {
-   "text": "How about another one of those",
-   "start": 8223.630063,
-   "end": 8224.940188,
-   "url": "/host-audio/lib/jason/cSu5Z2yXDVKdMebLL8Lu8y-pMMZQIYDR.mp3"
-  },
-  {
-   "text": "You seen any new faces recently",
-   "start": 6063.848563,
-   "end": 6065.259875,
-   "url": "/host-audio/lib/jason/gZlLYNZggdVCeJdakA7VsETCByZ1d9ID.mp3"
+   "text": "What? Are you next?",
+   "start": 22886.380313,
+   "end": 22887.944687,
+   "url": "/host-audio/lib/jason/UBm0vEXs-rOKGj_gtJoSTp8aKRSSiEC7.mp3"
   },
   {
    "text": "Okay, here, sounds like you want another one",
    "start": 15673.605312,
    "end": 15675.30125,
    "url": "/host-audio/lib/jason/Uv4wkBYlhqUYwlr7Ccw1k7UBMOkopAAn.mp3"
-  },
-  {
-   "text": "Hey, you want to try it? I'm on a roll",
-   "start": 7804.965313,
-   "end": 7806.944125,
-   "url": "/host-audio/lib/jason/ADykSg6h45d1TwXO9Nnlc1sxezUkNOAS.mp3"
   },
   {
    "text": "Hey, buddy. You want to get involved, be my guest",
@@ -1579,6 +2275,12 @@
    "url": "/host-audio/lib/jason/N-rIuHaGRu7vFc42s9LgCxl9j8ItEZtm.mp3"
   },
   {
+   "text": "This is getting boring",
+   "start": 27260.444312,
+   "end": 27261.648125,
+   "url": "/host-audio/lib/jason/_fY0RvGlGmRsO6xe9Ars4fz67nAzj2fN.mp3"
+  },
+  {
    "text": "Nothing to say now, huh?",
    "start": 13910.495063,
    "end": 13911.736,
@@ -1597,16 +2299,34 @@
    "url": "/host-audio/lib/jason/yw8qma441YMai_c2Zh0gdQso45Mxtb4y.mp3"
   },
   {
+   "text": "You boring fuckers.",
+   "start": 26349.167125,
+   "end": 26350.475562,
+   "url": "/host-audio/lib/jason/7txOgzk1VoOa-1pieKB3mqoS2irhIijk.mp3"
+  },
+  {
    "text": "All this noise, no fucking progress",
    "start": 271.012375,
    "end": 273.144813,
    "url": "/host-audio/lib/jason/VMtC0rsCZpqZ_pGZtkeaLaK8d0tC7wDQ.mp3"
   },
   {
+   "text": "So? So, a whole lot of nothing",
+   "start": 18157.981625,
+   "end": 18160.173,
+   "url": "/host-audio/lib/jason/VPsW_uIXTxFdNFC2Bguz6p-WMXSfCvSw.mp3"
+  },
+  {
    "text": "Okay, then",
    "start": 16490.611,
    "end": 16491.203625,
    "url": "/host-audio/lib/jason/7x-XT726yWMH2RpvNo7AKZ46mR21349w.mp3"
+  },
+  {
+   "text": "Nothing exciting",
+   "start": 19486.52725,
+   "end": 19487.267062,
+   "url": "/host-audio/lib/jason/wQoHpQ7f7zPZ9crPi0FAIU7FYPV_ZA-7.mp3"
   },
   {
    "text": "You're no fun",
@@ -1625,6 +2345,12 @@
    "start": 9475.801438,
    "end": 9476.889812,
    "url": "/host-audio/lib/jason/n-M7e48FvJn9BfU1dzp4KVjIy4uNc8bP.mp3"
+  },
+  {
+   "text": "You guys just chillin' out?",
+   "start": 26918.247813,
+   "end": 26919.39275,
+   "url": "/host-audio/lib/jason/v99zIyBB_1qaBSdL6SgXjRlcATUqFmU3.mp3"
   },
   {
    "text": "I don't know why I bother",
@@ -1651,6 +2377,12 @@
    "url": "/host-audio/lib/jason/pPKlsfu-OiNZLjNidi48hKTJAHecpc7p.mp3"
   },
   {
+   "text": "Sorry, I thought one of you would laugh.",
+   "start": 18537.536437,
+   "end": 18539.73125,
+   "url": "/host-audio/lib/jason/rwkYvN-c6eaAocfNuZJbiOrHdyOO7ZNG.mp3"
+  },
+  {
    "text": "Oh, it's like looking at a screensaver out here",
    "start": 14421.022,
    "end": 14423.417563,
@@ -1675,10 +2407,22 @@
    "url": "/host-audio/lib/jason/YSoa4GbIU4P2eEsWrWrIEVhMTAuLWK-J.mp3"
   },
   {
+   "text": "Yeah, quiet.",
+   "start": 25312.676875,
+   "end": 25313.344125,
+   "url": "/host-audio/lib/jason/XJ7KDq1XCsHrJUMApbRjjFELwgkfrDEE.mp3"
+  },
+  {
    "text": "Anything going on?",
    "start": 5847.08275,
    "end": 5847.805625,
    "url": "/host-audio/lib/jason/x41ap4GAbTKFPiWQ-6BUM_8kEDtHdMT4.mp3"
+  },
+  {
+   "text": "Something happen?",
+   "start": 23973.711625,
+   "end": 23974.483938,
+   "url": "/host-audio/lib/jason/b6kH-DlQTxUrUuf-vg7ZVNSKrxdLYbUU.mp3"
   },
   {
    "text": "Okay, then. Okay, then.",
@@ -1693,58 +2437,10 @@
    "url": "/host-audio/lib/jason/oFlK8MiFS7ecMLs4yhkM6DGb2QdsS__e.mp3"
   },
   {
-   "text": "Didn't try today, huh",
-   "start": 2828.404063,
-   "end": 2829.339,
-   "url": "/host-audio/lib/jason/-85_-l6DYZi5zyJUHlhfdX1JnOWZLdVw.mp3"
-  },
-  {
-   "text": "Not one of you can dance?",
-   "start": 17657.157438,
-   "end": 17658.305313,
-   "url": "/host-audio/lib/jason/6d2cx_bkliyk2vcFvVrcXLacSOK0C-IC.mp3"
-  },
-  {
-   "text": "No fun at all",
-   "start": 13603.132125,
-   "end": 13604.375063,
-   "url": "/host-audio/lib/jason/jCxKwis48RynUqWUAq0D5xuImLhsmYDc.mp3"
-  },
-  {
-   "text": "See? Nothing to talk about",
-   "start": 17527.12625,
-   "end": 17528.585625,
-   "url": "/host-audio/lib/jason/QZNjs4MefqwYTXLRRJpB8Ymw0huq5X9g.mp3"
-  },
-  {
-   "text": "Ah, you guys are lame",
-   "start": 143.820188,
-   "end": 145.445,
-   "url": "/host-audio/lib/jason/pTWtAezRrgR60lqG-SZIfVYRyDheRXZg.mp3"
-  },
-  {
-   "text": "Hopefully we hear something today",
-   "start": 8209.208375,
-   "end": 8212.001562,
-   "url": "/host-audio/lib/jason/ndH6NTNVt2NiC-dUqByhxP0LlbUEZ-Xz.mp3"
-  },
-  {
-   "text": "Great",
-   "start": 5253.569562,
-   "end": 5253.892375,
-   "url": "/host-audio/lib/jason/vv9DZGCFs_SHAdqZ9RO35FQVu5Etokyx.mp3"
-  },
-  {
-   "text": "Nothing really",
-   "start": 13906.549125,
-   "end": 13907.357687,
-   "url": "/host-audio/lib/jason/pyNifyosb4qfS2ENXXXVycvfolh62mjU.mp3"
-  },
-  {
-   "text": "Oh, you're boring",
-   "start": 14985.31975,
-   "end": 14986.230312,
-   "url": "/host-audio/lib/jason/_OeZAJZeDE2ShMN_MqTscqQvOl71WinH.mp3"
+   "text": "Yeah, you got nothing",
+   "start": 25824.678625,
+   "end": 25825.606687,
+   "url": "/host-audio/lib/jason/6xGFbqxLnn2TYKE8UvcXhv1h5Ha9eSU2.mp3"
   }
  ],
  "ending": [
@@ -1789,6 +2485,18 @@
    "start": 17583.790063,
    "end": 17584.249188,
    "url": "/host-audio/lib/jason/8ErmCviLGqRHJ53Cct7rLEeAuTdZT721.mp3"
+  },
+  {
+   "text": "We'll see ya",
+   "start": 21867.085563,
+   "end": 21867.5895,
+   "url": "/host-audio/lib/jason/3KMgKBLVYalTVQ0Q_a9Cz6dM8JQw6znZ.mp3"
+  },
+  {
+   "text": "take care.",
+   "start": 22528.849625,
+   "end": 22529.392563,
+   "url": "/host-audio/lib/jason/_5lAa0uwDmWFDL9-VrVX3sfbmWn4UthK.mp3"
   },
   {
    "text": "Bye, guys",
@@ -1849,6 +2557,12 @@
    "start": 17614.379688,
    "end": 17615.092688,
    "url": "/host-audio/lib/jason/IP07jRlkj2tDzCQTWI8Y2qg0yTXjRSba.mp3"
+  },
+  {
+   "text": "Till next time",
+   "start": 20794.334625,
+   "end": 20795.052813,
+   "url": "/host-audio/lib/jason/mZNCXsHpi9YL_gv6cvW7KW7q4uvnAOUg.mp3"
   },
   {
    "text": "See you around",
@@ -1927,6 +2641,108 @@
    "start": 13971.27525,
    "end": 13972.158625,
    "url": "/host-audio/lib/jason/oxgds1F6rWVUxkqi9eWvtS404xJQedKf.mp3"
+  },
+  {
+   "text": "See you soon, alright",
+   "start": 17611.623687,
+   "end": 17612.512813,
+   "url": "/host-audio/lib/jason/Ve0dkROg7skCNi0DnyaLBJ479XJcekyr.mp3"
+  },
+  {
+   "text": "Hey, have a good one",
+   "start": 6227.312313,
+   "end": 6228.212125,
+   "url": "/host-audio/lib/jason/jZgXVr2U4TBgRuLgRQekM0CxeWywQq2F.mp3"
+  },
+  {
+   "text": "Yeah, let's get out of here.",
+   "start": 11836.139688,
+   "end": 11837.040937,
+   "url": "/host-audio/lib/jason/3PY8W3VP-CO3PF0EUV4RStxsbtv8LRj5.mp3"
+  },
+  {
+   "text": "Have a good day, y'all",
+   "start": 5488.335563,
+   "end": 5489.24425,
+   "url": "/host-audio/lib/jason/Sd5VcmDkDOycDunNzeDGrMssMcAedJiY.mp3"
+  },
+  {
+   "text": "See you guys later",
+   "start": 17598.575938,
+   "end": 17599.488875,
+   "url": "/host-audio/lib/jason/lf95zMjnBzFqD31HudAQSKIBwLL-sgVJ.mp3"
+  },
+  {
+   "text": "See you later.",
+   "start": 17602.955813,
+   "end": 17603.877,
+   "url": "/host-audio/lib/jason/-WS_H2jc8ROtmHMk_xU5iS1Bp1q8h3jn.mp3"
+  },
+  {
+   "text": "So catch you later",
+   "start": 2437.25975,
+   "end": 2438.18525,
+   "url": "/host-audio/lib/jason/f5EziwceAaFEBniPpoDgSzOhFgNU1zGU.mp3"
+  },
+  {
+   "text": "Ah, later",
+   "start": 124.961813,
+   "end": 125.891188,
+   "url": "/host-audio/lib/jason/qaRpgUiB4dUSI6F-4QTJ5aaDfb2paOsf.mp3"
+  },
+  {
+   "text": "Sure, see you later.",
+   "start": 19031.396563,
+   "end": 19032.330562,
+   "url": "/host-audio/lib/jason/EtU-Ss4f4fNttCnctEmRV_MdRJGvI6Gk.mp3"
+  },
+  {
+   "text": "Alright, see ya",
+   "start": 640.590188,
+   "end": 641.543,
+   "url": "/host-audio/lib/jason/DHSkApPl_HYZb-qJbPgvqxEFhH9i7K-k.mp3"
+  },
+  {
+   "text": "Later, assholes",
+   "start": 11681.01675,
+   "end": 11681.98225,
+   "url": "/host-audio/lib/jason/sym5GdGvE0h8P9rkeuTua44B0U5aLrPq.mp3"
+  },
+  {
+   "text": "Have a good one, dude.",
+   "start": 5497.251125,
+   "end": 5498.239625,
+   "url": "/host-audio/lib/jason/6H3ZbI0YqxMLBtybzNAtV0ojQcBitka8.mp3"
+  },
+  {
+   "text": "Okay. Later",
+   "start": 15915.011375,
+   "end": 15916.006312,
+   "url": "/host-audio/lib/jason/kCJ4-sx7dPqhA7PbMPt7c2-Na3PF1WXE.mp3"
+  },
+  {
+   "text": "See you guys out there.",
+   "start": 17599.986437,
+   "end": 17600.986,
+   "url": "/host-audio/lib/jason/4Wq7RI_d9iFJAByrpC_Z3wwWuEy9y16e.mp3"
+  },
+  {
+   "text": "I'll see you soon, alright",
+   "start": 9380.27525,
+   "end": 9381.347438,
+   "url": "/host-audio/lib/jason/kzTdW4FhVBOwoPAeODuXoJUh1KmaXUWN.mp3"
+  },
+  {
+   "text": "Well, you have a nice day",
+   "start": 22757.93425,
+   "end": 22759.051312,
+   "url": "/host-audio/lib/jason/8BCiSc2n36O0eRqW5mUSmlyDTN1t2ZCV.mp3"
+  },
+  {
+   "text": "Can we just wrap this",
+   "start": 1676.753375,
+   "end": 1677.905375,
+   "url": "/host-audio/lib/jason/g4UgtcC_PeWkJCREbvozHnBidAFdrTPQ.mp3"
   }
  ]
 }

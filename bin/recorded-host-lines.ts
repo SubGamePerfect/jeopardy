@@ -183,15 +183,26 @@ export interface Classified {
   fit: number;
 }
 
-/** The best-fitting lines per moment, shortest first among equally good fits (same fit to one decimal). */
-export function pickPerMoment(classified: Classified[], caps: Record<string, number>, minFit: number): Record<string, Clip[]> {
+/** Lines of at least `words` words are "long"; `share` of each moment's slots is held for the best of them. */
+export const LONG_LINES = { words: 5, share: 0.25 } as const;
+
+const wordCount = (clip: Clip) => spokenText(clip.text).split(' ').filter(Boolean).length;
+
+/**
+ * The best-fitting lines per moment, shortest first among equally good fits (same fit to one decimal). Brevity
+ * would otherwise crowd out every longer line, so a share of the slots goes to the best long lines first.
+ */
+export function pickPerMoment(
+  classified: Classified[], caps: Record<string, number>, minFit: number, long: { words: number; share: number } = LONG_LINES,
+): Record<string, Clip[]> {
   const picked: Record<string, Clip[]> = {};
   for (const moment of Object.keys(caps)) {
-    picked[moment] = classified
+    const ranked = classified
       .filter(item => item.moment === moment && item.fit >= minFit)
-      .sort((a, b) => Math.round(b.fit * 10) - Math.round(a.fit * 10) || (a.clip.end - a.clip.start) - (b.clip.end - b.clip.start))
-      .slice(0, caps[moment])
-      .map(item => item.clip);
+      .sort((a, b) => Math.round(b.fit * 10) - Math.round(a.fit * 10) || (a.clip.end - a.clip.start) - (b.clip.end - b.clip.start));
+    const reserved = ranked.filter(item => wordCount(item.clip) >= long.words).slice(0, Math.round(caps[moment] * long.share));
+    const rest = ranked.filter(item => !reserved.includes(item)).slice(0, caps[moment] - reserved.length);
+    picked[moment] = ranked.filter(item => reserved.includes(item) || rest.includes(item)).map(item => item.clip);
   }
   return picked;
 }

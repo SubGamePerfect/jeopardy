@@ -31,28 +31,28 @@ const HOST = 'jason';
 const SAMPLE_RATE = 16000;
 
 /** What Jev sorts each line into. Jason's lines are too dry for value bands, so one bucket feeds several moments. */
-const BUCKETS: Record<string, { criteria: string; moments: HostMoment[]; cap: number }> = {
+const BUCKETS: Record<string, { criteria: string; moments: HostMoment[]; cap: number; maxS?: number }> = {
   welcome: {
     criteria: 'Kicks things off at the start: let\'s go, let\'s get going, here we go, let\'s do this, come on.',
-    moments: ['welcome'], cap: 30,
+    moments: ['welcome'], cap: 30, maxS: 6,
   },
   clue_copout: {
     criteria: 'Passes on a task and hands it to the others: all you, you got this, not doing that, your call, ' +
       'go ahead, knock yourself out, whatever, I\'m not reading that.',
-    moments: ['clue_copout'], cap: 60,
+    moments: ['clue_copout'], cap: 80,
   },
   pick: {
     criteria: 'Tells someone to hurry up and choose or get on with it: pick one, come on, let\'s go, any day now.',
-    moments: ['pick_generic'], cap: 30,
+    moments: ['pick_generic'], cap: 40,
   },
   correct: {
     criteria: 'Approves or agrees, as a reply to someone getting it right: yeah, nice, sure, okay, there it is, not bad.',
-    moments: ['correct_low', 'correct_mid', 'correct_high', 'steal'], cap: 60,
+    moments: ['correct_low', 'correct_mid', 'correct_high', 'steal'], cap: 100,
   },
   wrong: {
     criteria: 'Disagrees or rejects, as a reply to someone getting it wrong: no, nope, I don\'t think so, ' +
       'come on, really?, wow, bad move.',
-    moments: ['wrong_easy', 'wrong_resolved'], cap: 60,
+    moments: ['wrong_easy', 'wrong_resolved'], cap: 100,
   },
   invite: {
     criteria: 'Asks the room whether anyone else wants a go: anyone?, anybody?, who else?, someone?',
@@ -64,7 +64,7 @@ const BUCKETS: Record<string, { criteria: string; moments: HostMoment[]; cap: nu
   },
   ending: {
     criteria: 'Wraps things up and dismisses everyone: we\'re done, that\'s it, get out of here, see ya, later.',
-    moments: ['final_close', 'final_blowout'], cap: 30,
+    moments: ['final_close', 'final_blowout'], cap: 50, maxS: 6,
   },
   none: {
     criteria: 'Fits none of these, or only makes sense in its original situation: it mentions cops, guns, cars, ' +
@@ -76,8 +76,9 @@ const BUCKETS: Record<string, { criteria: string; moments: HostMoment[]; cap: nu
 /** Jev's choice must be this sure, and the line must be clearly fine to play at a party. */
 const MIN_FIT = 0.55;
 const MAX_BAD = 0.3;
-/** Lines longer than this rarely fit a quick reaction, so they skip classification. */
-const CANDIDATE = { maxS: 4.5, maxWords: 12 } as const;
+/** Lines longer than this skip classification. Reactions are held to `REACTION_MAX_S`; the opener and closer may run longer. */
+const CANDIDATE = { maxS: 6, maxWords: 16 } as const;
+const REACTION_MAX_S = 4.5;
 
 function arg(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -235,7 +236,8 @@ function chosen(work: string): Record<string, Clip[]> {
   const verdicts = readJson<Record<string, Verdict>>(join(work, 'verdicts.json'));
   const classified: Classified[] = candidates(work).flatMap(clip => {
     const verdict = verdicts[clip.id];
-    return verdict && verdict.bad < MAX_BAD ? [{ clip, moment: verdict.bucket, fit: verdict.fit }] : [];
+    const maxS = BUCKETS[verdict?.bucket ?? 'none']?.maxS ?? REACTION_MAX_S;
+    return verdict && verdict.bad < MAX_BAD && clip.end - clip.start <= maxS ? [{ clip, moment: verdict.bucket, fit: verdict.fit }] : [];
   });
   const caps = Object.fromEntries(Object.entries(BUCKETS).filter(([, value]) => value.cap).map(([bucket, value]) => [bucket, value.cap]));
   return pickPerMoment(classified, caps, MIN_FIT);
