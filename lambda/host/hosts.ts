@@ -79,6 +79,8 @@ export function recordedHost(choice: HostChoice | undefined): RecordedHost | und
  */
 export const LIBRARY_MOMENTS = {
   welcome: 'Opening line as the game begins, before categories are announced.',
+  // Retained for possible future use; picker announcements are intentionally disabled per playtest feedback.
+  // Re-enable only if later user feedback supports it.
   pick_generic: 'Prompting whoever has control to pick the next clue (no name).',
   correct_low: 'A player got a $200 or $400 clue right. Mild, a little sarcastic: it was an easy one.',
   correct_mid: 'A player got a $600 clue right. Approving.',

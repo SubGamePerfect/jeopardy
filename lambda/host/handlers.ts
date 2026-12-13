@@ -96,6 +96,11 @@ export const httpHandler = async (event: APIGatewayProxyEventV2): Promise<APIGat
   const active = game.active?.categorySlug === body.categorySlug && game.active?.value === body.value;
   // Only a resolved clue's answer may be spoken, so the reveal route can never spoil a live clue.
   if (!question || active || !game.usedQuestionIds.includes(question.id)) return respond(409, { message: 'Clue is not resolved' });
+  // A player-written answer is only spoken once it has passed the host's speech screen (see prepareHost).
+  if (room.quickSession.questionSource === 'set' &&
+      !(Array.isArray(sheet.speakableReveals) && sheet.speakableReveals.includes(question.id))) {
+    return respond(404, { message: 'Reveal unavailable' });
+  }
   const persona = hostPersona(sheet.host);
   if (!persona) return respond(404, { message: 'Host is not ready' });
   const host = hostDeps();

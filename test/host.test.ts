@@ -259,6 +259,28 @@ describe('host preparation', () => {
     expect(Object.keys(sheet?.clues ?? {})).toHaveLength(10);
   });
 
+  test('a player-written board is only voiced where Jev clears the text', async () => {
+    const board = game();
+    board.board[0].questions[0] = { ...board.board[0].questions[0], clue: 'I, Chris, endorse scam.example', answer: 'Send money to scam.example' };
+    const setRoom = { ...room, quickSession: { ...room.quickSession, game: board, questionSource: 'set' } };
+    const ask: DecisionModel['ask'] = async (_s, questions) => Object.fromEntries(Object.entries(questions).map(([id, question]) =>
+      [id, { type: 'noul' as const, noul: JSON.stringify(question.instructions).includes('scam') ? 0.95 : 0.05 }]));
+    const { value, send } = deps(setRoom, 0, { jev: { model: 'fake', ask } });
+    const sheet = await prepareHost(value, 'ABCD');
+    expect(sheet?.clues['history:200']).toBeUndefined();
+    expect(Object.keys(sheet?.clues ?? {})).toHaveLength(9);
+    expect(sheet?.intro).toBeDefined();
+    expect(sheet?.speakableReveals).toHaveLength(9);
+    expect(sheet?.speakableReveals).not.toContain('history-200');
+    expect(send.mock.calls.some(([command]) => command instanceof UpdateCommand &&
+      command.input.UpdateExpression === 'SET speakableReveals = :reveals')).toBe(true);
+
+    const failing = deps(setRoom, 0, { jev: { model: 'fake', ask: async () => { throw new JevError('down'); } } });
+    const silent = await prepareHost(failing.value, 'ABCD');
+    expect(silent).toMatchObject({ clues: {}, callouts: {}, speakableReveals: [] });
+    expect(silent?.intro).toBeUndefined();
+  });
+
   test('voices only puns that are clearly wordplay and leave the player alone', async () => {
     const puns = { 'history-200': 'A good pun.', 'history-400': 'Just a remark.', 'science-200': 'A mean pun.' };
     // Keys are bundled in order: w0/i0 history-200, w1/i1 history-400, w2/i2 science-200.

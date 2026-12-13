@@ -1,6 +1,6 @@
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { QuickGame } from '../game/quick-game';
-import { decideGoodPuns, decideNameGenders, decideSpeakableNames } from '../question-bank/decisions';
+import { decideGoodPuns, decideNameGenders, decideSpeakableLines, decideSpeakableNames } from '../question-bank/decisions';
 import { DecisionModel } from '../question-bank/jev';
 import { RenderedLine } from './audio-store';
 import { clueKey, Cue, CueSheet, NAME_TEMPLATES, nameLine } from './cue-sheet';
@@ -113,6 +113,27 @@ async function keepGoodPuns(deps: HostDeps, script: GameScript, clues: ScriptClu
 }
 
 /**
+ * A player-written board could otherwise make the host voice say anything, so every line built from its text
+ * (clues, callouts, the script's intro and puns) and every answer must clear a Jev screen. Winner lines are
+ * built from names that already passed `decideSpeakableNames`. A failed check silences all of it.
+ */
+async function screenUserWritten(deps: HostDeps, game: QuickGame, tasks: Task[]): Promise<{ tasks: Task[]; reveals: string[] }> {
+  const lines: Record<string, string> = {};
+  tasks.forEach((task, index) => { if (task.label !== 'winner') lines[`t${index}`] = task.text; });
+  for (const question of game.board.flatMap(category => category.questions)) lines[`a${question.id}`] = question.answer;
+  const cleared = deps.jev
+    ? await decideSpeakableLines(deps.jev, lines).catch(error => {
+      console.warn('Speech screen failed; the host will not read this board', { error: error instanceof Error ? error.message : error });
+      return new Set<string>();
+    })
+    : new Set<string>();
+  return {
+    tasks: tasks.filter((task, index) => task.label === 'winner' || cleared.has(`t${index}`)),
+    reveals: game.board.flatMap(category => category.questions).filter(question => cleared.has(`a${question.id}`)).map(question => question.id),
+  };
+}
+
+/**
  * Writes the room's cue sheet and pre-renders the game's spoken lines. Safe to run twice for the same game:
  * a sheet that already exists for this event stream is left alone.
  */
@@ -185,7 +206,22 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
       })
       : Promise.resolve(new Set<string>()),
   ]);
-  const tasks = hostTasks(game, script?.intro ?? fallbackIntro(categories), script?.puns ?? {}, speakable);
+  let tasks = hostTasks(game, script?.intro ?? fallbackIntro(categories), script?.puns ?? {}, speakable);
+  if (room.quickSession.questionSource === 'set') {
+    const screened = await screenUserWritten(deps, game, tasks);
+    tasks = screened.tasks;
+    sheet.speakableReveals = screened.reveals;
+    try {
+      await deps.ddb.send(new UpdateCommand({
+        TableName: deps.table, Key: { PK: `ROOM#${roomCode}`, SK: 'HOST' },
+        UpdateExpression: 'SET speakableReveals = :reveals', ConditionExpression: 'streamId = :streamId',
+        ExpressionAttributeValues: { ':reveals': screened.reveals, ':streamId': streamId },
+      }));
+    } catch (error) {
+      if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
+      throw error;
+    }
+  }
   let reserved = 0;
   let next = 0;
   const worker = async () => {

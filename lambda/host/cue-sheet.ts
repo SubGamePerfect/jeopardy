@@ -32,6 +32,8 @@ export interface CueSheet {
   puns: Record<string, Cue>;
   /** Clue key → "It was …", rendered on demand once the clue is resolved. */
   reveals: Record<string, Cue>;
+  /** Player-written boards only: question ids whose answer passed the speech screen. Never sent to the TV. */
+  speakableReveals?: string[];
   characters: number;
 }
 
