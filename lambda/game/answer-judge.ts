@@ -8,6 +8,8 @@ export interface JudgeQuestion {
   answer: string;
   aliases: readonly string[];
   categoryAnswers?: readonly string[];
+  /** Clue and answer came from a player's saved set, so its verdicts must not be shared with other games. */
+  userWritten?: boolean;
 }
 
 /** Returns true/false when the model is confident, or undefined to fall back to strict matching. */

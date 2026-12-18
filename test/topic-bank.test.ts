@@ -409,6 +409,19 @@ describe('grounded generation', () => {
     expect([...out.selected, ...out.reserves].map(question => question.answer)).toEqual(['Cluedo']);
   });
 
+  test('lets a clue mention an answer that was only tried, not kept on the board', async () => {
+    const replies = [
+      JSON.stringify([
+        draft('Unlike Monopoly, this game is played on a board of 64 squares by two people.', 'Chess', 'Chess is played on a board of 64 squares.', 2, 30),
+      ]),
+      '[[0, true]]',
+    ];
+    const model: ModelClient = { converse: jest.fn(async () => replies.shift() ?? '[]'), embed: jest.fn() };
+    const out = await generateGroundedQuestions(model, wikipedia, { name: 'Board Games', profile }, [100],
+      { difficulty: 'classic', random: () => 0, forbiddenAnswers: ['Monopoly', 'Board game'], boardAnswers: ['Board game'] });
+    expect(out.selected.map(question => question.answer)).toEqual(['Chess']);
+  });
+
   test('keeps the most drafts that cannot give each other away', async () => {
     const replies = [
       JSON.stringify([

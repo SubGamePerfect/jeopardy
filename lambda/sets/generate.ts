@@ -150,12 +150,13 @@ export function createGenerateHandler(deps: GenerateDeps) {
   /** Writes Wikipedia-grounded questions when enabled; failures leave the values to the bank. */
   async function grounded(
     name: string, profile: SeedProfile, values: QuestionValue[], avoidAnswers: string[], difficulty: Difficulty,
-    problems: string[], boardClues: string[], topUp?: { passages?: GroundedResult['passages'] },
+    problems: string[], boardClues: string[], topUp?: { passages?: GroundedResult['passages']; boardAnswers: string[] },
   ): Promise<GroundedResult> {
     if (!deps.grounded || !values.length) return { selected: [], reserves: [] };
     try {
       const result = await generateGroundedQuestions(deps.model, deps.wikipedia, { name, profile }, values,
-        { forbiddenAnswers: avoidAnswers, boardClues, difficulty, ...(topUp ? { maxAttempts: 1, passages: topUp.passages } : {}) });
+        { forbiddenAnswers: avoidAnswers, boardClues, difficulty,
+          ...(topUp ? { maxAttempts: 1, passages: topUp.passages, boardAnswers: topUp.boardAnswers } : {}) });
       if (result.empty) problems.push(`grounded-${result.empty}`);
       return result;
     } catch (error) {
@@ -352,13 +353,14 @@ export function createGenerateHandler(deps: GenerateDeps) {
         const auditedAtMs = Date.now() - started;
         const unfilled = () => values.filter(value => !final.some(item => item.value === value));
         // Slots the audit emptied (or the writer never filled) get more grounded rounds that know the whole board,
-        // instead of making the player press regenerate. Each round avoids every answer already drafted.
+        // instead of making the player press regenerate. Each round avoids every answer already drafted, but only
+        // answers actually on the board block clues that mention them: a dropped bank reserve such as "Espresso" must not.
         const tried = [...keptAnswers, ...[...slots, ...reservePool].map(item => item.answer)];
         for (let round = 0; round < TOP_UP_ROUNDS && unfilled().length && deps.grounded && Date.now() - started < TOP_UP_BEFORE_MS; round++) {
           let timer: NodeJS.Timeout | undefined;
           const extra = await Promise.race([
             grounded(subject, profile, unfilled(), tried, difficulty, problems, [...groupClues, ...final.map(item => item.clue)],
-              { passages: written.passages }),
+              { passages: written.passages, boardAnswers: [...keptAnswers, ...final.map(item => item.answer)] }),
             new Promise<undefined>(resolve => {
               timer = setTimeout(() => resolve(undefined), TOP_UP_DEADLINE_MS - (Date.now() - started));
             }),
@@ -402,9 +404,11 @@ export function createGenerateHandler(deps: GenerateDeps) {
             });
           }
           return response(422, {
-            reason: 'no-questions', interpretation,
+            reason: 'no-questions', interpretation, hinted: !!hint,
             message: `We read "${name}" as: ${interpretation} We couldn't find enough good questions for that. ` +
-              'Try a more specific name, or add a hint describing it, like "K-pop girl group" for Katseye.',
+              (hint
+                ? 'Try rewording the hint, or a broader name.'
+                : 'Try a more specific name, or add a hint describing it, like "K-pop girl group" for Katseye.'),
             suggestions: mapped.suggestions,
           });
         }

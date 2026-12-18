@@ -10,7 +10,7 @@ import { parseQuickSettings, quickSettingsTiming } from './quick-settings';
 import { verifyRoomCapability } from './room-capability';
 import { savedBoardCategories } from './saved-board';
 import { startQuickGame } from './quick-game';
-import { hostPersona } from '../host/hosts';
+import { hostPersona, recordedHost } from '../host/hosts';
 
 export async function startQuickLobby(
   ddb: DynamoDBDocumentClient,
@@ -101,6 +101,7 @@ async function startQuickLobbyOnce(
   if (settings) {
     started.session = { ...started.session, timing: roomTiming, wrongAnswerPenalty: settings.wrongAnswerPenalty };
     if (hostPersona(settings.host)) started.session = withHostPacing(started.session, committedAt, roomTiming);
+    else if (recordedHost(settings.host)) started.session = withHostPacing(started.session, committedAt, roomTiming, false);
   }
   const next = { ...prepared, ...started };
   await persistQuickStart(ddb, gamesTable, bankTable, roomCode, snapshot.revision, next, snapshot.ttl, committedAt, displayConnectionId);

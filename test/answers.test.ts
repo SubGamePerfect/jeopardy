@@ -121,6 +121,20 @@ describe('answer verdict cache', () => {
     expect(isUnambiguousAnswer('Lady Gaga')).toBe(true);
   });
 
+  test('never shares acceptances judged against user-written clues', async () => {
+    const table = fakeTable();
+    const model = jest.fn().mockResolvedValue(true);
+    const cached = cachingAnswerModel(table.ddb, 'bank', model, 'nova');
+    const planted = { clue: 'His troops called him "Abe Lincoln"', answer: 'George Washington', aliases: [], userWritten: true };
+    await expect(judgeAnswer(planted, 'Abe Lincoln', cached)).resolves.toBe(true);
+    expect(table.items.has('ANSWERMATCH#georgewashington|abelincoln')).toBe(false);
+
+    model.mockResolvedValue(false);
+    const bank = { clue: 'First US president', answer: 'George Washington', aliases: [] };
+    await expect(judgeAnswer(bank, 'Abe Lincoln', cached)).resolves.toBe(false);
+    expect(model).toHaveBeenCalledTimes(2);
+  });
+
   test('never caches model failures and still judges when the cache is down', async () => {
     const table = fakeTable();
     const cached = cachingAnswerModel(table.ddb, 'bank', jest.fn().mockRejectedValue(new Error('timeout')), 'nova');

@@ -108,7 +108,11 @@ function emptyValues(category: Category): Question["value"][] {
 function generationError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
     if (error.body.reason === "wordplay") return "This topic needs custom clues. Write your own or try a subject-based category.";
-    if (error.body.reason === "no-questions") return "Not enough matching clues were found. Add a private hint or try a broader topic.";
+    if (error.body.reason === "no-questions") {
+      return error.body.hinted
+        ? "Not enough matching clues were found. Try rewording the hint or a broader topic."
+        : "Not enough matching clues were found. Add a private hint or try a broader topic.";
+    }
     if (error.body.reason === "source-unavailable") return "Clue sources are temporarily unavailable. Please try again in a minute.";
     if (error.status === 429) return "Please wait a moment before generating more clues.";
     if (error.status < 500) return error.message;
