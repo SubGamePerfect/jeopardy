@@ -108,20 +108,17 @@ const QUESTIONS = {
     type: 'noul',
     instructions: item('Does the answer to this clue depend on opinion or taste?', entry),
   }),
-  hints: (
-    clue: string, otherAnswer: string, clueCategory: CategoryState, answerCategory: CategoryState,
-  ): JevQuestion => ({
+  // Category context made Jev flag every pair inside a single-subject category ("Yellowjackets"), so the pair is judged alone.
+  hints: (clue: string, otherAnswer: string): JevQuestion => ({
     type: 'noul',
     instructions: {
-      question: 'Does this clue reveal `other_answer` beyond what the categories already tell a player?',
+      question: 'Someone sees `clue` on a quiz board. Does `clue` itself tell them `other_answer`?',
       clue: clue.slice(0, 300),
       other_answer: otherAnswer.slice(0, 80),
-      clue_category: clueCategory,
-      answer_category: answerCategory,
     },
     criteria: {
-      true: 'The clue gives a specific fact that identifies `other_answer` or tests the same fact, even without relying on words shared by the category names.',
-      false: 'The apparent link is only a shared category term, a common first name in a category of people with that name, or general context that does not distinguish `other_answer`.',
+      true: '`other_answer`, or the distinctive part of its name, appears in `clue`, or `clue` describes `other_answer` closely enough that a reader could work it out.',
+      false: '`other_answer` is not mentioned and not described; `clue` only shares a show, team, subject, setting or a generic word with it (like "coffee" with "Irish coffee").',
     },
   }),
   sameAnswer: (): JevQuestion => ({
@@ -291,11 +288,7 @@ export async function decideAudit(
   items.forEach((a, i) => items.forEach((b, j) => {
     if (i === j || a.skipPairs?.has(j)) return;
     pairs.push([i, j]);
-    questions[`h${i}_${j}`] = QUESTIONS.hints(
-      a.clue, b.answer,
-      { name: a.group.slice(0, 120), meaning: (meanings.get(a.group) ?? a.group).slice(0, 300) },
-      { name: b.group.slice(0, 120), meaning: (meanings.get(b.group) ?? b.group).slice(0, 300) },
-    );
+    questions[`h${i}_${j}`] = QUESTIONS.hints(a.clue, b.answer);
   }));
   const ids = Object.keys(questions);
   const chunks: Record<string, JevQuestion>[] = [];

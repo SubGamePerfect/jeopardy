@@ -166,6 +166,18 @@ describe('enemy-item audit', () => {
     expect(outcome.items.map(entry => entry.key)).toEqual(['k:100']);
   });
 
+  test('keeps clues the model says give away an answer that restates the category', async () => {
+    const model: ModelClient = {
+      converse: jest.fn(async () => JSON.stringify([{ id: 'i1', problem: 'gives-away', other: 'i0' }])),
+      embed: jest.fn(),
+    };
+    const outcome = await auditAndRepair([
+      item('c:100', 'Coffee', 'This beverage is brewed from roasted beans', 'Coffee'),
+      item('c:200', 'Coffee', 'Coffee made under steam pressure', 'Espresso'),
+    ], new Map(), { onUnresolved: 'drop', model });
+    expect(outcome.items.map(entry => entry.key)).toEqual(['c:200']);
+  });
+
   test('falls back to deterministic checks when the model audit fails or is slow', async () => {
     const model: ModelClient = { converse: jest.fn(() => new Promise<string>(() => undefined)), embed: jest.fn() };
     const outcome = await auditAndRepair([item('a:100', 'A', 'Plain clue here', 'Alpha')], new Map(),
