@@ -21,6 +21,8 @@ export interface QuickSession {
   interlude?: QuickInterlude;
   /** A voiced host is on: timers leave room for the intro, clue readings and reactions. */
   hostPacing?: boolean;
+  /** The host never reads clues (a recorded host): buzzing opens as soon as a clue appears. */
+  hostSkipsClues?: boolean;
   /** With a voiced host, buzzing on the active clue opens once the host finishes calling out its category and value. */
   buzzOpensAt?: number;
 }
@@ -44,6 +46,8 @@ export const INTERLUDE_MS = { correct: 4000, steal: 3000, resolved: 4500 } as co
 export const HOST_PACING = {
   /** The first pick timer waits this long so the host's welcome isn't talked over. */
   introMs: 9000,
+  /** A recorded host's welcome is a single short line. */
+  recordedIntroMs: 3000,
   /** Extra result-moment time for the host's reaction. */
   interludeExtraMs: 1000,
   /** Longest clue reading the buzz timer waits for. */
@@ -118,9 +122,16 @@ export function startQuickSession(
   return { session: { ...session, eventSequence: events.length }, events };
 }
 
-/** Turns on host pacing for a session that just started at `now`. */
-export function withHostPacing(session: QuickSession, now: number, timing: Timing): QuickSession {
-  return { ...session, hostPacing: true, deadline: deadline(session.game, now + HOST_PACING.introMs, timing) };
+/**
+ * Turns on host pacing for a session that just started at `now`. A host that skips clues (recorded) only
+ * needs room for its short welcome and reactions; buzzing never waits on it.
+ */
+export function withHostPacing(session: QuickSession, now: number, timing: Timing, readsClues = true): QuickSession {
+  const introMs = readsClues ? HOST_PACING.introMs : HOST_PACING.recordedIntroMs;
+  return {
+    ...session, hostPacing: true, ...(readsClues ? {} : { hostSkipsClues: true }),
+    deadline: deadline(session.game, now + introMs, timing),
+  };
 }
 
 /**
@@ -267,7 +278,7 @@ export function transitionQuickSession(
   const interlude = presence ? session.interlude
     : resultInterlude(before, game, action, answeredCorrectly, now, session.hostPacing ? HOST_PACING.interludeExtraMs : 0);
   // Timers for whatever follows a result moment start once it ends, or once the host has read a new clue.
-  const reading = session.hostPacing && !before.active && game.active ? hostClueTiming(game) : null;
+  const reading = session.hostPacing && !session.hostSkipsClues && !before.active && game.active ? hostClueTiming(game) : null;
   const buzzOpensAt = reading ? now + reading.calloutMs : game.active ? session.buzzOpensAt : undefined;
   const start = interlude ? Math.max(now, interlude.until) : reading ? now + reading.calloutMs + reading.readMs : now;
   const rest = { ...session };

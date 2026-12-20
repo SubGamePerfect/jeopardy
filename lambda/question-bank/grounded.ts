@@ -151,6 +151,7 @@ export async function gatherPassages(
 
 const QUESTION_RULES = `- Exactly one correct answer: never "one of", "name one", "which two", "any of"; the answer is a single short name, title, place, number, date or term (not a sentence, list or two-part answer).
 - Make the answer type explicit in the clue ("This K-pop group...", "This 2024 song...", "This slang term meaning...").
+- Name the answer's real type: an actor or actress who plays a role is "This actress...", never "This character..."; a character is "This character...".
 - The clue alone must single out the answer for a fan of the category: include a distinctive detail (a hit song, role, nickname, date or record). Never write vague clues that fit many people or works ("a singer who was among the top charts").
 - No subjective wording ("associated with", "best", "famous for") and no facts that will go stale (current, latest, records, totals, ages, "as of").
 - Write for players who have not read the passage; never refer to "the passage", "the article" or "this text".`;
@@ -165,6 +166,7 @@ Rules:
 ${KIND_RULE}
 ${QUESTION_RULES}
 - The answer appears in the evidence sentence and does not appear in the clue.
+- Every detail in the clue comes from the passages. The CATEGORY brief says what to ask about; do not copy its wording (networks, platforms, descriptions) into clues.
 - Cover different facets: use different passages and different people or works for each question, and never repeat an answer.
 - When the passages cover only a few subjects, vary the kind of answer instead of naming the same subject again: ask for a member, song, album, character, place, company, year or term from the passage.
 - Spread difficulty to match the requested percentCorrect targets. Easy questions use the most famous facts.
@@ -203,16 +205,17 @@ function screenDrafts(
   reply: unknown, passages: readonly Passage[], forbiddenAnswers: ReadonlySet<string>, name: string, profile: SeedProfile,
   board: BoardContext = { answers: [], clues: [] },
 ): Draft[] {
-  const boardAnswers = board.answers.map(normalized).filter(key => key.length >= 4);
+  const singular = (text: string) => text.split(' ').map(word => word.replace(/(?<=[^s])s$/, '')).join(' ');
+  const categoryWords = new Set(normalized(name).split(' ').map(singular));
+  const restatesCategory = (key: string) => singular(key).split(' ').every(word => categoryWords.has(word));
+  // A board answer that restates the category ("Coffee" in Coffee) is named by every on-topic clue, so it cannot count.
+  const boardAnswers = board.answers.map(normalized).filter(key => key.length >= 4 && !restatesCategory(key));
   const boardClues = board.clues.map(clue => ` ${normalized(clue)} `);
   // "This Hannah Montana star..." next to a kept "Hannah Montana" answer, or the reverse, gives one item away.
   const cuesBoard = (clue: string, key: string) => {
     const text = ` ${normalized(clue)} `;
     return boardAnswers.some(answer => text.includes(` ${answer} `)) || boardClues.some(other => other.includes(` ${key} `));
   };
-  const singular = (text: string) => text.split(' ').map(word => word.replace(/(?<=[^s])s$/, '')).join(' ');
-  const categoryWords = new Set(normalized(name).split(' ').map(singular));
-  const restatesCategory = (key: string) => singular(key).split(' ').every(word => categoryWords.has(word));
   // "Streaming television" from the page of that name, for "Streaming Shows": the category's own concept, not an instance of it.
   const namesConcept = (key: string, passage: Passage) => profile.scope !== 'entity' && key === normalized(passage.title) &&
     singular(key).split(' ').some(word => categoryWords.has(word));
@@ -349,7 +352,10 @@ export async function generateGroundedQuestions(
   category: { name: string; profile: SeedProfile },
   values: readonly QuestionValue[],
   options: {
+    /** Answers no draft may repeat. */
     forbiddenAnswers?: readonly string[];
+    /** Answers on the board that a draft's clue must not name; defaults to `forbiddenAnswers`. */
+    boardAnswers?: readonly string[];
     /** Clues already on the board; drafts that name or are named by them are dropped. */
     boardClues?: readonly string[];
     difficulty?: Difficulty;
@@ -368,7 +374,7 @@ export async function generateGroundedQuestions(
   let verified: Draft[] = [];
   let drafted = 0;
   const used = new Set((options.forbiddenAnswers ?? []).map(normalized));
-  const board = { answers: options.forbiddenAnswers ?? [], clues: options.boardClues ?? [] };
+  const board = { answers: options.boardAnswers ?? options.forbiddenAnswers ?? [], clues: options.boardClues ?? [] };
   // Ask for extras so the board audit has reserves to swap in when it drops an enemy item.
   const wanted = values.length + 3;
   for (let attempt = 0; attempt < (options.maxAttempts ?? 2) && verified.length < wanted; attempt++) {

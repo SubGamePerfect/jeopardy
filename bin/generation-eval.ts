@@ -24,7 +24,7 @@ import { JevClient } from '../lambda/question-bank/jev';
 import { createGenerateHandler } from '../lambda/sets/generate';
 
 interface Clue { value: number; clue: string; answer: string }
-interface Case { name: string; existing?: Clue[] }
+interface Case { name: string; hint?: string; existing?: Clue[] }
 
 const DEFAULT_CASES: Case[] = [
   // Failed in the 12/4 playtest.
@@ -178,7 +178,7 @@ async function main(): Promise<void> {
     const before = outcomes.length;
     const started = Date.now();
     const response = await handler(event(`/sets/eval/categories${slug ? `/${slug}/generate` : '/generate'}`,
-      item.existing ? { difficulty } : { name: item.name, difficulty }, slug)) as { statusCode: number; body: string };
+      item.existing ? { difficulty } : { name: item.name, difficulty, ...(item.hint ? { hint: item.hint } : {}) }, slug)) as { statusCode: number; body: string };
     const ms = Date.now() - started;
     const body = JSON.parse(response.body);
     const row: Record<string, unknown> = {

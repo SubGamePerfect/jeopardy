@@ -31,6 +31,8 @@ export function answerMatchKeys(question: JudgeQuestion, submitted: string) {
 /**
  * Wraps an AnswerModel with a verdict cache in the question bank table.
  * Acceptances for unambiguous answers are shared by every clue with the same answer; everything else is per clue.
+ * User-written clues may read shared acceptances but never write them: their author controls both the clue and
+ * the expected answer, so a coaxed acceptance would otherwise leak into every other game.
  * Cache failures never block judging, and model errors/uncertain replies are never cached.
  */
 export function cachingAnswerModel(
@@ -63,7 +65,7 @@ export function cachingAnswerModel(
     if (verdict === undefined) return verdict;
     const finished = clock();
     const judgedAt = new Date(finished).toISOString();
-    const scope = verdict && shareable ? 'global' : 'clue';
+    const scope = verdict && shareable && !question.userWritten ? 'global' : 'clue';
     const writes = [
       ddb.send(new PutCommand({ TableName: table, Item: {
         ...(scope === 'global' ? keys.global : keys.clue),

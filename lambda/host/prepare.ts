@@ -1,11 +1,12 @@
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { QuickGame } from '../game/quick-game';
-import { decideGoodPuns, decideSpeakableNames } from '../question-bank/decisions';
+import { decideGoodPuns, decideNameGenders, decideSpeakableLines, decideSpeakableNames } from '../question-bank/decisions';
 import { DecisionModel } from '../question-bank/jev';
 import { RenderedLine } from './audio-store';
 import { clueKey, Cue, CueSheet, NAME_TEMPLATES, nameLine } from './cue-sheet';
-import { HostPersona, hostPersona } from './hosts';
+import { HostGender, HostPersona, hostPersona, recordedHost } from './hosts';
 import { HOST_LIBRARY } from './library';
+import { RECORDED_GENDERED, RECORDED_LIBRARY } from './recorded-library';
 import { fallbackIntro, GameScript, ScriptClue } from './script';
 import { clueBody, clueCallout } from './speech-text';
 
@@ -112,6 +113,27 @@ async function keepGoodPuns(deps: HostDeps, script: GameScript, clues: ScriptClu
 }
 
 /**
+ * A player-written board could otherwise make the host voice say anything, so every line built from its text
+ * (clues, callouts, the script's intro and puns) and every answer must clear a Jev screen. Winner lines are
+ * built from names that already passed `decideSpeakableNames`. A failed check silences all of it.
+ */
+async function screenUserWritten(deps: HostDeps, game: QuickGame, tasks: Task[]): Promise<{ tasks: Task[]; reveals: string[] }> {
+  const lines: Record<string, string> = {};
+  tasks.forEach((task, index) => { if (task.label !== 'winner') lines[`t${index}`] = task.text; });
+  for (const question of game.board.flatMap(category => category.questions)) lines[`a${question.id}`] = question.answer;
+  const cleared = deps.jev
+    ? await decideSpeakableLines(deps.jev, lines).catch(error => {
+      console.warn('Speech screen failed; the host will not read this board', { error: error instanceof Error ? error.message : error });
+      return new Set<string>();
+    })
+    : new Set<string>();
+  return {
+    tasks: tasks.filter((task, index) => task.label === 'winner' || cleared.has(`t${index}`)),
+    reveals: game.board.flatMap(category => category.questions).filter(question => cleared.has(`a${question.id}`)).map(question => question.id),
+  };
+}
+
+/**
  * Writes the room's cue sheet and pre-renders the game's spoken lines. Safe to run twice for the same game:
  * a sheet that already exists for this event stream is left alone.
  */
@@ -119,15 +141,30 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
   const room = (await deps.ddb.send(new GetCommand({
     TableName: deps.table, Key: { PK: `ROOM#${roomCode}`, SK: 'META' }, ConsistentRead: true,
   }))).Item;
-  const persona = hostPersona(room?.quickSettings?.host);
+  const choice = room?.quickSettings?.host;
+  const persona = hostPersona(choice);
+  const recorded = recordedHost(choice);
   const game = room?.quickSession?.game as QuickGame | undefined;
   const streamId = room?.quickSession?.eventStreamId;
-  if (!room || room.mode !== 'quick' || room.status !== 'active' || !persona || !game || typeof streamId !== 'string') {
+  if (!room || room.mode !== 'quick' || room.status !== 'active' || !(persona || recorded) || !game || typeof streamId !== 'string') {
     return undefined;
   }
+  const hostId = persona?.id ?? recorded!.id;
+  const gendered = recorded ? RECORDED_GENDERED[hostId] : undefined;
+  const genderedNames: CueSheet['names'] = {};
+  if (gendered && Object.keys(gendered).length && deps.jev) {
+    const genders = await decideNameGenders(deps.jev, game.players.map(player => player.name)).catch(error => {
+      console.warn('Name gender check failed; the host will use neutral lines', { error: error instanceof Error ? error.message : error });
+      return new Map<string, HostGender>();
+    });
+    for (const [name, gender] of genders) genderedNames[name] = { gender };
+  }
   const sheet: CueSheet = {
-    host: persona.id, streamId, status: 'preparing', library: HOST_LIBRARY[persona.id] ?? {},
-    names: {}, callouts: {}, clues: {}, puns: {}, reveals: {}, characters: 0,
+    host: hostId, streamId, status: recorded ? 'ready' : 'preparing',
+    ...(recorded ? { recorded: true } : {}),
+    library: (recorded ? RECORDED_LIBRARY[hostId] : HOST_LIBRARY[hostId]) ?? {},
+    ...(gendered && Object.keys(genderedNames).length ? { gendered } : {}),
+    names: genderedNames, callouts: {}, clues: {}, puns: {}, reveals: {}, characters: 0,
   };
   try {
     await deps.ddb.send(new PutCommand({
@@ -139,6 +176,10 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
   } catch (error) {
     if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
     throw error;
+  }
+  if (!persona) {
+    console.log(JSON.stringify({ type: 'host_prepared', roomCode, host: hostId, recorded: true, characters: 0, gendered: Object.keys(genderedNames).length }));
+    return sheet;
   }
   const remaining = deps.monthlyCharacterLimit - await monthlyUsage(deps);
   const budget = Math.min(HOST_LIMITS.roomCharacters, remaining);
@@ -165,7 +206,22 @@ export async function prepareHost(deps: HostDeps, roomCode: string): Promise<Cue
       })
       : Promise.resolve(new Set<string>()),
   ]);
-  const tasks = hostTasks(game, script?.intro ?? fallbackIntro(categories), script?.puns ?? {}, speakable);
+  let tasks = hostTasks(game, script?.intro ?? fallbackIntro(categories), script?.puns ?? {}, speakable);
+  if (room.quickSession.questionSource === 'set') {
+    const screened = await screenUserWritten(deps, game, tasks);
+    tasks = screened.tasks;
+    sheet.speakableReveals = screened.reveals;
+    try {
+      await deps.ddb.send(new UpdateCommand({
+        TableName: deps.table, Key: { PK: `ROOM#${roomCode}`, SK: 'HOST' },
+        UpdateExpression: 'SET speakableReveals = :reveals', ConditionExpression: 'streamId = :streamId',
+        ExpressionAttributeValues: { ':reveals': screened.reveals, ':streamId': streamId },
+      }));
+    } catch (error) {
+      if ((error as { name?: string }).name === 'ConditionalCheckFailedException') return undefined;
+      throw error;
+    }
+  }
   let reserved = 0;
   let next = 0;
   const worker = async () => {

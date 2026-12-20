@@ -114,6 +114,7 @@ async function applyQuickPlayerActionOnce(
     if (!verdicts.has(question.id)) verdicts.set(question.id, await judgeAnswer({
       ...question,
       categoryAnswers: category?.questions.map(item => item.answer) ?? [],
+      userWritten: session.questionSource === 'set',
     }, action.answer, answerModel));
     playerAction = { ...playerAction, type: 'answer', answer: action.answer, verdict: verdicts.get(question.id) };
   }

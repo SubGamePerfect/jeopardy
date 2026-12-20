@@ -30,11 +30,11 @@ function room(active: { categorySlug: string; value: number } | null, used: stri
 
 describe('host HTTP routes', () => {
   const sheet = { host: 'chris', streamId: 's1', status: 'ready', library: {}, names: {}, clues: {}, puns: {}, reveals: {}, characters: 12 };
-  function store(meta: object) {
+  function store(meta: object, host: object = sheet) {
     send.mockReset().mockImplementation(async (command: unknown) => {
       if (command instanceof GetCommand) {
         const sk = command.input.Key?.SK;
-        return { Item: sk === 'META' ? meta : sk === 'HOST' ? sheet : { characters: 0 } };
+        return { Item: sk === 'META' ? meta : sk === 'HOST' ? host : { characters: 0 } };
       }
       if (command instanceof UpdateCommand) return {};
       throw new Error('Unexpected request');
@@ -61,5 +61,18 @@ describe('host HTTP routes', () => {
     const resolved = await httpHandler(event('POST /quick/rooms/{roomCode}/host/reveal', { displayCapability: display, categorySlug: 'history', value: 200 }));
     expect(resolved).toMatchObject({ statusCode: 200 });
     expect(render.mock.calls[0][1]).toMatch(/\.\.\. Lincoln\.$/);
+  });
+
+  test('speaks a player-written answer only after it passed the speech screen', async () => {
+    const written = room(null, ['q200']);
+    written.quickSession = { ...written.quickSession, questionSource: 'set' } as typeof written.quickSession;
+    const reveal = () => httpHandler(event('POST /quick/rooms/{roomCode}/host/reveal', { displayCapability: display, categorySlug: 'history', value: 200 }));
+    store(written);
+    expect(await reveal()).toMatchObject({ statusCode: 404 });
+    store(written, { ...sheet, speakableReveals: ['other'] });
+    expect(await reveal()).toMatchObject({ statusCode: 404 });
+    expect(render).not.toHaveBeenCalled();
+    store(written, { ...sheet, speakableReveals: ['q200'] });
+    expect(await reveal()).toMatchObject({ statusCode: 200 });
   });
 });

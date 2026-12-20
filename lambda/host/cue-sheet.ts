@@ -1,4 +1,4 @@
-import { LibraryMoment } from './hosts';
+import { HostGender, HostMoment } from './hosts';
 import { plainSpeech } from './speech-text';
 
 /** One playable clip: site-relative URL and its length, so the TV can schedule around it. */
@@ -16,10 +16,14 @@ export interface CueSheet {
   /** Matches the session's event stream, so a sheet from an earlier game in the same room is ignored. */
   streamId: string;
   status: 'preparing' | 'ready';
-  library: Partial<Record<LibraryMoment, Cue[]>>;
+  /** A recorded host: library lines only, a cop-out in place of each clue, and no spoken answers. */
+  recorded?: boolean;
+  library: Partial<Record<HostMoment, Cue[]>>;
+  /** Recorded hosts: extra lines per moment for a player whose gender is in `names` (see `decideNameGenders`). */
+  gendered?: Partial<Record<HostGender, Partial<Record<HostMoment, Cue[]>>>>;
   intro?: Cue;
-  /** Player name → name-specific lines; missing names fall back to library lines. */
-  names: Record<string, { pick?: Cue[]; winner?: Cue }>;
+  /** Player name → name-specific lines and likely gender; missing names fall back to neutral library lines. */
+  names: Record<string, { pick?: Cue[]; winner?: Cue; gender?: HostGender }>;
   /** Clue key → the quick "Category, for $X" said before the clue; absent on sheets from before callouts existed. */
   callouts: Record<string, Cue>;
   /** Clue key (see `clueKey`) → the host reading the clue. Keyed like the TV's board, so question ids stay server-side. */
@@ -28,6 +32,8 @@ export interface CueSheet {
   puns: Record<string, Cue>;
   /** Clue key → "It was …", rendered on demand once the clue is resolved. */
   reveals: Record<string, Cue>;
+  /** Player-written boards only: question ids whose answer passed the speech screen. Never sent to the TV. */
+  speakableReveals?: string[];
   characters: number;
 }
 

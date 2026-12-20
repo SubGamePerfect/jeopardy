@@ -37,6 +37,8 @@ const COMMON_SURNAMES_AS_WORDS = new Set(['king', 'young', 'brown', 'white', 'gr
   'baker', 'smith', 'turner', 'carter', 'miller', 'hunter', 'fisher', 'mason', 'banks', 'ford', 'house', 'washington', 'lincoln',
   'jackson', 'jordan', 'paris', 'london', 'york', 'jersey', 'states', 'city', 'island', 'river', 'lake', 'mountain', 'street']);
 
+const RESTATES_CATEGORY = 'answer restates the category';
+
 export function normalize(text: string): string {
   return text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('en-US').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
@@ -155,7 +157,7 @@ export function deterministicAudit(
     if (!item.locked && words.length && words.every(word => groupWords.get(item.group)!.has(word))) {
       restating.add(index);
       flagged.add(item.key);
-      flags.push({ key: item.key, reason: 'answer-leak', detail: 'answer restates the category' });
+      flags.push({ key: item.key, reason: 'answer-leak', detail: RESTATES_CATEGORY });
     }
   });
   const clues = items.map(item => normalize(item.clue));
@@ -289,7 +291,11 @@ export async function auditAndRepair<T extends AuditItem>(
     const item = list.find(candidate => candidate.key === flag.key);
     return !item?.locked && !(item?.sourced && flag.reason === 'wrong');
   };
-  const flags = [...deterministicAudit(items), ...(modelFlags ?? []).filter(flag => trusted(flag))];
+  const fixed = deterministicAudit(items);
+  // An answer that restates the category ("Coffee" in Coffee) is replaced anyway; every on-topic clue "names" it,
+  // so model pair flags against it would also throw out the fair clues around it.
+  const restated = new Set(fixed.filter(flag => flag.detail === RESTATES_CATEGORY).map(flag => flag.key));
+  const flags = [...fixed, ...(modelFlags ?? []).filter(flag => trusted(flag) && !(flag.other && restated.has(flag.other)))];
   const current = [...items];
   const used = new Set(items.map(item => `${item.key}\u0000${item.clue}`));
   const unresolved: T[] = [];
